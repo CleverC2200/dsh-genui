@@ -16,7 +16,7 @@ const SPEC = JSON.stringify({ title: '集成测试', gap: 10, items: [{ type: 'c
 
 class ScriptedAdapter extends LlmAdapter {
   readonly requests: GenerateOptions[] = []
-  constructor(readonly repairBrokenFence: boolean) { super() }
+  constructor(readonly repairBrokenFence: boolean, readonly blankBody: boolean) { super() }
 
   stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     this.requests.push(options)
@@ -39,6 +39,11 @@ class ScriptedAdapter extends LlmAdapter {
             { type: 'block-start', index: 0, blockType: 'reasoning' },
             { type: 'reasoning-delta', index: 0, text: 'private reasoning draft' },
             { type: 'block-end', index: 0, block: { type: 'reasoning', text: 'private reasoning draft' } },
+            ...(this.blankBody ? [
+              { type: 'block-start', index: 1, blockType: 'text' },
+              { type: 'text-delta', index: 1, text: ' \n ' },
+              { type: 'block-end', index: 1, block: { type: 'text', text: ' \n ' } },
+            ] satisfies StreamChunk[] : []),
             { type: 'finish', reason: { kind: 'stop' } },
           ]
         : [
@@ -59,31 +64,29 @@ function messageText(options: GenerateOptions): string {
 
 describe('真实 AgentLoop：reasoning-only 后的提醒与重试恢复', () => {
   it.each([
-    { name: 'steers a delivery reminder into the next request', repairBrokenFence: false },
-    { name: 'retries when a render correction returns reasoning only', repairBrokenFence: true },
-  ])('$name', async ({ repairBrokenFence }) => {
+    { name: 'steers a delivery reminder into the next request', repairBrokenFence: false, blankBody: false },
+    { name: 'retries when a render correction returns reasoning only', repairBrokenFence: true, blankBody: false },
+    { name: 'retries when a render correction returns reasoning and only whitespace', repairBrokenFence: true, blankBody: true },
+  ])('$name', async ({ repairBrokenFence, blankBody }) => {
     const ctx = new Context()
     for (const plugin of [SessionProjectionRegistry, SessionStore, AgentRegistry, SystemPrompt, ToolRuntime, LlmRuntime]) {
       await ctx.plugin(plugin)
     }
     if ('setExecutor' in ctx.tools) {
       const module = '@deepseek-ai/dsh-tool-executor-native'
-      await ctx.plugin(await import(                   module))
+      await ctx.plugin(await import(  module))
     }
     applyGenui(ctx, {})
-
     await new Promise(resolve => setTimeout(resolve, 100))
 
-    const adapter = new ScriptedAdapter(repairBrokenFence)
+    const adapter = new ScriptedAdapter(repairBrokenFence, blankBody)
     ctx.llm.registerAdapter(['mock'], adapter)
     await ctx.plugin(AgentLoop, { agents: [] })
 
     const agent = await ctx.agentLoop.create('agentloop-reasoning-only', { provider: 'mock', model: 'mock-model' })
-
     const failures: unknown[] = []
     ctx.on('agent/error', payload => { failures.push((payload as { error?: unknown }).error) })
     const requestErrors: string[] = []
-
     ctx.on('agent/request-error', ({ failure }) => {
       requestErrors.push(failure.code ?? '')
       if (failure.code === 'EMPTY_RESPONSE' && requestErrors.length === 1) return { kind: 'retry' as const }

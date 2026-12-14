@@ -1,5 +1,6 @@
 import css from '../GenuiBlock.module.css'
 import type { SkeletonShape } from '../streaming-shape.ts'
+import { useT } from '../i18n/index.ts'
 
 const INLINE_SHAPES: ReadonlySet<SkeletonShape> = new Set<SkeletonShape>(['control', 'rule'])
 
@@ -10,12 +11,12 @@ export function GenuiSkeleton({ shape, title, columns, chartKind, lines }: {
   chartKind?: string
   lines?: number
 }) {
+  const t = useT()
   return (
-
     <div className={css.block}>
       <div className={`${css.skeleton} ${INLINE_SHAPES.has(shape) || shape === 'generic' ? css.skeletonInline : ''}`}
         data-genui-skeleton={shape} role="status"
-        aria-label={title === undefined ? '正在生成界面' : `正在生成界面：${title}`}>
+        aria-label={title === undefined ? t('skeleton.generating') : t('skeleton.generatingTitle', { title })}>
         {title !== undefined ? <span className={css.skeletonHeading}>{title}</span> : null}
         <SkeletonBody
           shape={shape}
@@ -36,7 +37,6 @@ export function SkeletonBody({ shape, columns, chartKind, lines }: {
 }) {
   switch (shape) {
     case 'table': {
-
       const count = Math.min(Math.max(columns ?? 3, 1), 8)
       const widths = Array.from({ length: count }, (_, i) => (i === 0 ? '26%' : `${Math.round(56 / count)}%`))
       return (
@@ -53,7 +53,6 @@ export function SkeletonBody({ shape, columns, chartKind, lines }: {
       )
     }
     case 'chart':
-
       if (chartKind === 'donut' || chartKind === 'pie') {
         return (
           <span className={css.skeletonDonut}>
@@ -92,7 +91,6 @@ export function SkeletonBody({ shape, columns, chartKind, lines }: {
         </span>
       )
     case 'text': {
-
       const count = Math.min(Math.max(lines ?? 3, 1), 6)
       const widths = ['92%', '96%', '88%', '94%', '70%', '54%']
       return (
@@ -127,7 +125,6 @@ export function SkeletonBody({ shape, columns, chartKind, lines }: {
       return <span className={css.skeletonRule} />
     case 'card':
     default:
-
       return (
         <>
           <span className={css.skeletonRows}>

@@ -4,7 +4,7 @@ import {
   BADGE_TONES, BUTTON_TONES, CALLOUT_TONES, CARD_TONES, CHART_KINDS, CHOICE_MODES, COMPARE_MODES, COMPONENT_SCHEMAS, HERO_TONES, WHEN_OPS,
   DIAGRAM_EDGE_KINDS, DIAGRAM_KINDS, DIAGRAM_NODE_TYPES, DIAGRAM_ROUTES, DIAGRAM_VARIANTS, POPOVER_PLACEMENTS, POPOVER_TRIGGERS,
   DATE_PICKER_MODES, ECHART_PRESETS, FILE_TYPES, GENUI_NATIVE_TYPES, GENUI_SPEC_SCHEMA, INPUT_TYPES, getComponentSchema,
-  ARROW_DIRS, BLOCKS_VARIANTS, BLOCK_CELL_TONES, ICON_TONES, MEDIA_ASPECT_RATIOS, MESH_SHAPES, PLOT_KINDS, PROGRESS_VARIANTS, ROW_JUSTIFY, TABLE_CELL_TYPES, TEXT_ALIGNS, TEXT_SIZES, TEXT_TONES,
+  ARROW_DIRS, BLOCKS_VARIANTS, LINKEDIN_DEVICES, BLOCK_CELL_TONES, ICON_TONES, MEDIA_ASPECT_RATIOS, MESH_SHAPES, PLOT_KINDS, PROGRESS_VARIANTS, ROW_JUSTIFY, TABLE_CELL_TYPES, TEXT_ALIGNS, TEXT_SIZES, TEXT_TONES,
 } from './genui-runtime/schema.ts'
 import type { ComponentFieldKind, ComponentRecordSchema, ComponentSchema } from './genui-runtime/schema.ts'
 import { normalizeGenuiSpec } from './genui-runtime/normalize.ts'
@@ -17,6 +17,7 @@ import { walkGenuiNodes } from './walk-spec.ts'
 import { color, enu, int, num, obj, opt, safeMediaSrc, str } from './genui-runtime/value-utils.ts'
 import { repairMap, validateMap } from './map-data.ts'
 import { isDatePickerValueValid, isIsoDate } from './date-picker.ts'
+import { repairSchedule, validateSchedule } from './schedule-data.ts'
 import { classifyLinkTarget } from './file-link.ts'
 import { buildComputedGraph, getComputedInputIds, getDuplicateComputedInputIds, getComputedTemplateScope, getComputedChildNodeScope } from './computed.ts'
 import type { ComputedTemplateScope, ComputedNodeScope } from './computed.ts'
@@ -24,9 +25,9 @@ import { SAFE_MATH_LIMITS } from './safe-math.ts'
 
 export interface GenuiValidation {
   ok: boolean
-
   errors: string[]
 }
+
 
 function fieldKindMatches(value: unknown, kind: ComponentFieldKind): boolean {
   switch (kind) {
@@ -184,10 +185,9 @@ function validateRegistryFields(
   validateNestedRecordSchemas(value, at, definition, errors)
 }
 
+
 interface RepairCtx {
-
   remaining: number
-
   truncatedTableRows: number
   truncatedListItems: number
   truncatedFileTreeItems: number
@@ -272,7 +272,6 @@ function repairNodeFields(value: unknown, ctx: RepairCtx, depth: number): GenuiN
     case 'text': {
       const content = str(v.content, GENUI_LIMITS.maxString) ?? str(v.text, GENUI_LIMITS.maxString)
       if (content === undefined) return null
-
       return {
         type: 'text', content,
         ...opt('size', enu(v.size, TEXT_SIZES)),
@@ -283,7 +282,6 @@ function repairNodeFields(value: unknown, ctx: RepairCtx, depth: number): GenuiN
       }
     }
     case 'icon': {
-
       const name = str(v.name, 64)
       if (name === undefined) return null
       return {
@@ -295,7 +293,6 @@ function repairNodeFields(value: unknown, ctx: RepairCtx, depth: number): GenuiN
       }
     }
     case 'blocks': {
-
       if (!Array.isArray(v.rows)) return null
       const rows = v.rows.slice(0, GENUI_LIMITS.maxBlocksRows).flatMap((entry) => {
         const row = obj(entry)
@@ -343,7 +340,6 @@ function repairNodeFields(value: unknown, ctx: RepairCtx, depth: number): GenuiN
         items: repairItems(v.items, ctx, depth + 1),
         ...opt('wrap', v.wrap === true ? true : undefined),
         ...opt('spacer', v.spacer === true ? true : undefined),
-
         ...opt('justify', enu(v.justify, ROW_JUSTIFY)),
       }
     }
@@ -407,6 +403,42 @@ function repairNodeFields(value: unknown, ctx: RepairCtx, depth: number): GenuiN
         ...opt('actions', actions),
       }
     }
+    case 'x-post': {
+      const author = repairSocialAuthor(v.author ?? v.user)
+      const rawPosts = Array.isArray(v.posts) ? v.posts : Array.isArray(v.tweets) ? v.tweets : Array.isArray(v.thread) ? v.thread : undefined
+      if (author === undefined || rawPosts === undefined) return null
+      const posts = rawPosts.slice(0, GENUI_LIMITS.maxXThreadPosts).flatMap(entry => {
+        const record = typeof entry === 'string' ? { text: entry } : obj(entry)
+        const text = str(record?.text ?? record?.content ?? record?.body, GENUI_LIMITS.maxXPostText)
+        if (record === undefined || text === undefined) return []
+        const images = repairSocialImages(record.images ?? record.media)
+        const quoteRecord = obj(record.quote)
+        const quoteText = str(quoteRecord?.text ?? quoteRecord?.content, GENUI_LIMITS.maxXPostText)
+        const quote = quoteRecord === undefined || quoteText === undefined ? undefined : {
+          text: quoteText,
+          ...opt('name', str(quoteRecord.name, 120)),
+          ...opt('handle', str(quoteRecord.handle, 60)),
+        }
+        return [{ text, ...opt('images', images), ...opt('quote', quote) }]
+      })
+      if (posts.length === 0) return null
+      return {
+        type: 'x-post', author, posts,
+        ...opt('timestamp', str(v.timestamp, 80)),
+        ...opt('limit', int(v.limit, 1, 25_000)),
+      }
+    }
+    case 'linkedin-post': {
+      const author = repairSocialAuthor(v.author ?? v.user)
+      const text = str(v.text ?? v.content ?? v.body, GENUI_LIMITS.maxLinkedInText)
+      if (author === undefined || text === undefined) return null
+      return {
+        type: 'linkedin-post', author, text,
+        ...opt('images', repairSocialImages(v.images ?? v.media)),
+        ...opt('device', enu(v.device, LINKEDIN_DEVICES)),
+        ...opt('timestamp', str(v.timestamp, 80)),
+      }
+    }
     case 'popover': {
       const label = str(v.label, 200)
       const content = str(v.content, GENUI_LIMITS.maxString)
@@ -430,7 +462,6 @@ function repairNodeFields(value: unknown, ctx: RepairCtx, depth: number): GenuiN
           ...opt('meta', str(item.meta, 40)),
           ...(item.recommended === true ? { recommended: true } : {}),
           ...(disabled ? { disabled: true } : {}),
-
           ...opt('reason', str(item.reason, 200)),
         }]
       })
@@ -445,12 +476,10 @@ function repairNodeFields(value: unknown, ctx: RepairCtx, depth: number): GenuiN
         ...opt('max', int(v.max, 1, items.length)),
         ...opt('group', str(v.group, 60)),
         ...opt('explanation', str(v.explanation, GENUI_LIMITS.maxString)),
-
         ...(typeof v.answer === 'number' || typeof v.answer === 'string' ? { answer: v.answer } : {}),
       }
     }
     case 'compare': {
-
       const panel = (value: unknown): GenuiComparePanel | undefined => {
         const item = obj(value)
         const src = safeMediaSrc(item?.src)
@@ -540,13 +569,14 @@ function repairNodeFields(value: unknown, ctx: RepairCtx, depth: number): GenuiN
       }
     }
     case 'select': {
-      const options = repairStrings(v.options, GENUI_LIMITS.maxOptions, GENUI_LIMITS.maxString)
+      const indices: number[] = []
+      const options = repairStrings(v.options, GENUI_LIMITS.maxOptions, GENUI_LIMITS.maxString, indices)
       if (options === undefined) return null
       return {
         type: 'select', options,
         ...opt('label', str(v.label, GENUI_LIMITS.maxString)),
         ...opt('action', str(v.action, 200)),
-        ...opt('selected', int(v.selected, 0, options.length - 1)),
+        ...opt('selected', repairOptionIndex(int(v.selected, 0, Array.isArray(v.options) ? v.options.length - 1 : 0), indices)),
         ...opt('id', str(v.id, 200)),
       }
     }
@@ -653,7 +683,6 @@ function repairNodeFields(value: unknown, ctx: RepairCtx, depth: number): GenuiN
       const prepared = prepareTableRows(v, count => { ctx.truncatedTableRows += count })
       if (prepared === null) return null
       const { columns, rows } = prepared
-
       const rawTypes = Array.isArray(v.types) ? v.types : undefined
       const types = rawTypes === undefined
         ? undefined
@@ -663,7 +692,6 @@ function repairNodeFields(value: unknown, ctx: RepairCtx, depth: number): GenuiN
             ? raw as typeof TABLE_CELL_TYPES[number]
             : 'text'
         })
-
       const rawDetails = Array.isArray(v.details) ? v.details : undefined
       const details = rawDetails === undefined
         ? undefined
@@ -687,7 +715,6 @@ function repairNodeFields(value: unknown, ctx: RepairCtx, depth: number): GenuiN
     case 'chart': {
       const data = repairChartData(v.data, GENUI_LIMITS.maxChartPoints)
       const series = Array.isArray(v.series) ? repairSeries(v.series, GENUI_LIMITS.maxPlotSeries, GENUI_LIMITS.maxChartPoints) : undefined
-
       if (data === undefined && series === undefined) return null
       return {
         type: 'chart', data: data ?? [],
@@ -737,8 +764,7 @@ function repairNodeFields(value: unknown, ctx: RepairCtx, depth: number): GenuiN
       return { type: 'diff', diffs }
     }
     case 'json': {
-
-      if (!('value' in v)) return null
+      if (!('value' in v) || jsonValueTooDeep(v.value, GENUI_LIMITS.maxJsonDepth)) return null
       return { type: 'json', value: v.value }
     }
     case 'code': {
@@ -747,25 +773,23 @@ function repairNodeFields(value: unknown, ctx: RepairCtx, depth: number): GenuiN
       return { type: 'code', code, ...opt('lang', str(v.lang, 64)) }
     }
     case 'radio': {
-      const options = repairStrings(v.options, GENUI_LIMITS.maxOptions, GENUI_LIMITS.maxString)
+      const indices: number[] = []
+      const options = repairStrings(v.options, GENUI_LIMITS.maxOptions, GENUI_LIMITS.maxString, indices)
       if (options === undefined) return null
       return {
         type: 'radio', options,
         ...opt('label', str(v.label, GENUI_LIMITS.maxString)),
-        ...opt('selected', int(v.selected, 0, options.length - 1)),
+        ...opt('selected', repairOptionIndex(int(v.selected, 0, Array.isArray(v.options) ? v.options.length - 1 : 0), indices)),
         ...opt('action', str(v.action, 200)),
         ...opt('group', str(v.group, 200)),
-
-        ...opt('answer', typeof v.answer === 'number' && Number.isFinite(v.answer)
-          && v.answer >= 0 && v.answer < options.length
-          ? Math.trunc(v.answer)
+        ...opt('answer', typeof v.answer === 'number'
+          ? repairOptionIndex(v.answer, indices)
           : typeof v.answer === 'string' ? v.answer.slice(0, 512) : undefined),
         ...opt('explanation', str(v.explanation, GENUI_LIMITS.maxString)),
       }
     }
     case 'submit': {
       const label = str(v.label, GENUI_LIMITS.maxString)
-
       const action = str(v.action, 200)
       if (label === undefined) return null
       return {
@@ -828,6 +852,11 @@ function repairNodeFields(value: unknown, ctx: RepairCtx, depth: number): GenuiN
       if (typeof code !== 'string' || code.length > GENUI_LIMITS.maxCode) return null
       return { type: 'svg', code, ...opt('title', str(v.title, GENUI_LIMITS.maxString)), ...opt('height', int(v.height, 100, 800)) }
     }
+    case 'visual': {
+      const html = v.html
+      if (typeof html !== 'string' || html.length > GENUI_LIMITS.maxCode || !html.trim()) return null
+      return { type: 'visual', html, ...opt('title', str(v.title, GENUI_LIMITS.maxString)) }
+    }
     case 'mermaid': {
       const code = str(v.code, GENUI_LIMITS.maxMermaid)
       if (code === undefined) return null
@@ -848,6 +877,7 @@ function repairNodeFields(value: unknown, ctx: RepairCtx, depth: number): GenuiN
       if (items === undefined) return null
       return { type: 'timeline', items }
     }
+    case 'schedule': case 'gantt': return repairSchedule(v)
     case 'file-tree': {
       const items = repairTree(v.items, GENUI_LIMITS.maxListItems, ctx)
       if (items === undefined) return null
@@ -870,12 +900,10 @@ function repairNodeFields(value: unknown, ctx: RepairCtx, depth: number): GenuiN
       }
     }
     case 'echart': {
-
       const data = v.data !== undefined ? repairChartData(v.data, GENUI_LIMITS.maxChartPoints) : undefined
       const series = v.series !== undefined && Array.isArray(v.series)
         ? repairSeries(v.series, GENUI_LIMITS.maxPlotSeries, GENUI_LIMITS.maxChartPoints)
         : undefined
-
       const links = Array.isArray(v.links)
         ? v.links.slice(0, GENUI_LIMITS.maxChartPoints).flatMap(entry => {
           const e = obj(entry)
@@ -885,16 +913,13 @@ function repairNodeFields(value: unknown, ctx: RepairCtx, depth: number): GenuiN
           return [{ from, to, ...opt('value', num(e!.value, 0, 1e9)) }]
         })
         : undefined
-
       const sanitized = v.option !== undefined
         ? sanitizeEChartOption(v.option, 0, { count: GENUI_LIMITS.maxEChartOptionNodes })
         : undefined
-
       const option: Record<string, unknown> | undefined =
         sanitized === undefined || typeof sanitized !== 'object' || sanitized === null || Array.isArray(sanitized)
           ? undefined
           : sanitized as Record<string, unknown>
-
       if (option === undefined && data === undefined && series === undefined
         && (links === undefined || links.length === 0)) return null
       return {
@@ -914,21 +939,66 @@ function repairNodeFields(value: unknown, ctx: RepairCtx, depth: number): GenuiN
   }
 }
 
-function repairStrings(v: unknown, cap: number, strCap: number): string[] | undefined {
+
+function repairSocialAuthor(value: unknown): { name: string; handle?: string; headline?: string; avatar?: string; verified?: boolean } | undefined {
+  const record = typeof value === 'string' ? { name: value } : obj(value)
+  const name = str(record?.name, 120)
+  if (record === undefined || name === undefined) return undefined
+  return {
+    name,
+    ...opt('handle', str(record.handle ?? record.username, 60)),
+    ...opt('headline', str(record.headline ?? record.title, 220)),
+    ...opt('avatar', safeMediaSrc(record.avatar ?? record.image)),
+    ...opt('verified', record.verified === true ? true : undefined),
+  }
+}
+
+function repairSocialImages(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const images = value.flatMap(entry => {
+    const src = safeMediaSrc(typeof entry === 'string' ? entry : obj(entry)?.src)
+    return src === undefined ? [] : [src]
+  }).slice(0, GENUI_LIMITS.maxSocialImages)
+  return images.length === 0 ? undefined : images
+}
+
+function jsonValueTooDeep(value: unknown, limit: number): boolean {
+  const stack: Array<[unknown, number]> = [[value, 0]]
+  while (stack.length > 0) {
+    const [current, depth] = stack.pop()!
+    if (depth > limit) return true
+    if (Array.isArray(current)) {
+      for (const entry of current) stack.push([entry, depth + 1])
+    } else if (current !== null && typeof current === 'object') {
+      for (const entry of Object.values(current)) stack.push([entry, depth + 1])
+    }
+  }
+  return false
+}
+
+function repairOptionIndex(value: unknown, indices: readonly number[]): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return undefined
+  const repaired = indices.indexOf(Math.trunc(value))
+  return repaired < 0 ? undefined : repaired
+}
+
+function repairStrings(v: unknown, cap: number, strCap: number, indices?: number[]): string[] | undefined {
   if (!Array.isArray(v)) return undefined
   const out: string[] = []
-  for (const item of v) {
+  for (const [index, item] of v.entries()) {
     if (out.length >= cap) break
     if (typeof item === 'string') {
       out.push(item.slice(0, strCap))
+      indices?.push(index)
     } else if (item !== null && typeof item === 'object') {
-
       const o = item as Record<string, unknown>
-      const s = typeof o.label === 'string' ? o.label
+      const label = typeof o.label === 'string' ? o.label
         : typeof o.value === 'string' ? o.value
         : typeof o.title === 'string' ? o.title
-        : JSON.stringify(item)
-      out.push(s.slice(0, strCap))
+        : undefined
+      if (label === undefined && jsonValueTooDeep(item, GENUI_LIMITS.maxJsonDepth)) continue
+      out.push((label ?? JSON.stringify(item)).slice(0, strCap))
+      indices?.push(index)
     }
   }
   return out
@@ -953,7 +1023,6 @@ function repairListItems(
     }
     const o = obj(item)
     if (o !== undefined && typeof o.type === 'string') {
-
       if (ctx.remaining <= 0) break
       ctx.remaining -= 1
       const node = repairNode(o, ctx, depth)
@@ -1021,7 +1090,6 @@ function repairTabs(v: unknown, ctx: RepairCtx, depth: number): Array<{ label: s
     const o = obj(tab)
     const label = o === undefined ? undefined : str(o.label, 128)
     if (label === undefined || o === undefined) continue
-
     const rawItems = o.items !== undefined ? o.items
       : o.content !== undefined ? (Array.isArray(o.content) ? o.content : [o.content])
       : undefined
@@ -1147,6 +1215,7 @@ function tuple3(v: unknown): [number, number, number] | undefined {
   return [Math.min(1e6, Math.max(-1e6, a)), Math.min(1e6, Math.max(-1e6, b)), Math.min(1e6, Math.max(-1e6, c))]
 }
 
+
 function grid4(v: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.round(v / 4) * 4))
 }
@@ -1165,7 +1234,6 @@ function repairDiagramNodes(v: unknown): GenuiDiagram['nodes'] | undefined {
     if (seen.has(id)) continue
     seen.add(id)
     const nodeType = enu(o.type, DIAGRAM_NODE_TYPES)
-
     const x = o.x === undefined ? undefined : grid4(num(o.x, -1e6, 1e6) ?? 0, 0, 1e6)
     const y = o.y === undefined ? undefined : grid4(num(o.y, -1e6, 1e6) ?? 0, 0, 1e6)
     const w = o.w === undefined ? undefined : grid4(num(o.w, -1e6, 1e6) ?? 96, 40, 2000)
@@ -1241,7 +1309,9 @@ function repairDiagramZones(v: unknown): GenuiDiagram['zones'] | undefined {
 function repairDiagram(v: unknown): GenuiDiagram | null {
   const o = obj(v)
   if (o === undefined) return null
-  const kind = enu(o.kind, DIAGRAM_KINDS as unknown as readonly GenuiDiagramKind[])
+  const kind = o.kind === undefined
+    ? 'flowchart'
+    : enu(o.kind, DIAGRAM_KINDS as unknown as readonly GenuiDiagramKind[])
   if (kind === undefined) return null
   const nodes = repairDiagramNodes(o.nodes)
   if (nodes === undefined) return null
@@ -1250,7 +1320,6 @@ function repairDiagram(v: unknown): GenuiDiagram | null {
   const zones = repairDiagramZones(o.zones)
   if (zones === undefined) return null
   return {
-
     type: 'diagram', kind, nodes, edges,
     ...opt('id', str(o.id, 128)),
     ...opt('zones', zones.length > 0 ? zones : undefined),
@@ -1278,7 +1347,6 @@ function repairTimeline(v: unknown, cap: number): Array<{ title: string; desc?: 
 }
 
 function repairTree(v: unknown, cap: number, ctx: RepairCtx): GenuiFileTreeNode[] | undefined {
-
   return walkTree(v, cap, GENUI_LIMITS.maxTreeDepth, ctx)
 }
 
@@ -1313,7 +1381,6 @@ function repairQuizOptions(v: unknown, answer?: unknown): Array<{ label: string;
       ...opt('feedback', o === undefined ? undefined : str(o.feedback, GENUI_LIMITS.maxString)),
     })
   }
-
   if (out.length === 0) return undefined
 
   if (out.some(option => option.correct === true)) return out
@@ -1334,10 +1401,8 @@ function sanitizeEChartOption(v: unknown, depth: number, budget: EChartSanitizeB
   if (budget.count <= 0) return undefined
   budget.count -= 1
   if (depth > GENUI_LIMITS.maxEChartOptionDepth) return undefined
-
   if (typeof v === 'string') {
     const s = v.slice(0, GENUI_LIMITS.maxString)
-
     if (s.toLowerCase().includes('url(') || ECHART_HTML_DANGER_RE.test(s)) return undefined
     return s
   }
@@ -1359,13 +1424,11 @@ function sanitizeEChartOption(v: unknown, depth: number, budget: EChartSanitizeB
   for (const [key, val] of Object.entries(o)) {
     const s = sanitizeEChartOption(val, depth + 1, budget)
     if (s === undefined) continue
-
     if (key === 'tooltip' && typeof s === 'object' && s !== null && !Array.isArray(s)) {
       (s as Record<string, unknown>).renderMode = 'richText'
     }
     out[key] = s
   }
-
   return Object.keys(out).length > 0 || Object.keys(o).length === 0 ? out : undefined
 }
 
@@ -1435,7 +1498,6 @@ function repairCanonicalGenuiSpec(
 ): GenuiSpec | null {
   const v = obj(value)
   if (v === undefined) return null
-
   if (isComponentRoot(value)) {
     const wrapped = wrapSingleComponentRoot(value)
     if (wrapped === null) return null
@@ -1455,6 +1517,7 @@ function repairCanonicalGenuiSpec(
 export function repairGenuiSpec(value: unknown): GenuiSpec | null {
   return repairCanonicalGenuiSpec(normalizeGenuiSpec(value).value)
 }
+
 
 export function countGenuiNodes(value: unknown, cap = Number.POSITIVE_INFINITY): number {
   let count = 0
@@ -1478,12 +1541,9 @@ export function countGenuiNodes(value: unknown, cap = Number.POSITIVE_INFINITY):
           if (io !== undefined) walk(io.items)
         }
       } else if ((v.type === 'row' || v.type === 'col' || v.type === 'grid' || v.type === 'card' || v.type === 'carousel') && Array.isArray(v.items)) {
-
         walk(v.items)
       } else if (v.type === 'file-tree') {
-
       } else if (v.type === 'list' && Array.isArray(v.items)) {
-
         for (const li of v.items) {
           if (count >= cap) return
           const lo = obj(li)
@@ -1570,7 +1630,6 @@ function visitDeclaredGenuiNodes(
   }
   const root = obj(value)
   if (root === undefined) return count
-
   if (isComponentRoot(root) && declared(value)) walkNode(value, 'spec', 0)
   else walk(root.items, 'items', 0)
   return count
@@ -1595,7 +1654,6 @@ export function validateGenuiChartSemantics(value: unknown): string[] {
 
 interface GenuiValidationOptions {
   deferPanelReferences?: boolean
-
   panelOperation?: 'replace' | 'append'
 }
 
@@ -1605,7 +1663,6 @@ function deferPanelReferences(spec: GenuiSpec, options: GenuiValidationOptions):
 }
 
 function validateWhenDependencyCycles(spec: GenuiSpec): string[] {
-
   const registry = analyzeSubmissionRegistry(spec).registry
   const dependencies = new Map<string, Array<{ field: string; path: string }>>()
   walkGenuiNodes(spec, (node, path, ancestorConditions) => {
@@ -1645,7 +1702,6 @@ export function validateCanonicalGenuiSpec(value: unknown, options: GenuiValidat
   const errors: string[] = []
   const v = obj(value)
   if (v === undefined) return { ok: false, errors: ['spec root must be an object'] }
-
   if (isComponentRoot(value)) {
     const wrapped = wrapSingleComponentRoot(value)
     if (wrapped !== null) return validateCanonicalGenuiSpec(wrapped, options)
@@ -1696,7 +1752,6 @@ export function validateCanonicalGenuiSpec(value: unknown, options: GenuiValidat
   const repaired = repairCanonicalGenuiSpec(v)
   if (repaired !== null) {
     errors.push(...validateWhenDependencyCycles(repaired))
-
     const append = deferPanelReferences(repaired, options)
     const graph = buildComputedGraph(repaired.computed ?? [], getComputedInputIds(repaired), new Set(), append)
     for (const [id, error] of Object.entries(graph.errors)) errors.push(`spec.computed.${id}: ${error}`)
@@ -1724,7 +1779,6 @@ export function validateCanonicalGenuiSpec(value: unknown, options: GenuiValidat
     }
   }
   walk(v.items, 0, 'items')
-
   if (errors.length === 0 && repaired !== null) errors.push(...analyzeSubmissionRegistry(repaired,
     deferPanelReferences(repaired, options)).diagnostics)
   if (repaired !== null) {
@@ -1741,29 +1795,17 @@ export function validateGenuiSpec(value: unknown): GenuiValidation {
 }
 
 export interface GenuiProcessResult {
-
   deferPanelReferences?: boolean
-
   value: unknown
-
   normalized: unknown
-
   repaired: GenuiSpec | null
-
   spec: GenuiSpec | null
-
   errors: string[]
-
   warnings: GenuiDiagnostic[]
-
   declaredCount: number
-
   renderedCount: number
-
   declaredNativeCount: number
-
   renderedNativeCount: number
-
   renderedTotalCount: number
 }
 
@@ -1777,7 +1819,6 @@ export function processGenuiSpec(value: unknown, options: GenuiValidationOptions
   }
   const repaired = repairCanonicalGenuiSpec(normalized.value, repairCtx)
   const validation = validateCanonicalGenuiSpec(normalized.value, options)
-
   const declaredNativeCount = countDeclaredGenuiNodes(normalized.value, GENUI_LIMITS.maxNodes + 1)
   const uncappedPolicyNodeCount = countDeclaredGenuiNodes(normalized.value, GENUI_LIMITS.maxNodes + 1, { familyCaps: false, carouselCaps: true })
   const renderedNativeCount = repaired === null ? 0 : countRenderedNativeGenuiNodes(repaired)
@@ -1834,7 +1875,6 @@ export function processGenuiSpec(value: unknown, options: GenuiValidationOptions
     spec: repaired,
     errors: [...new Set(errors)],
     warnings,
-
     declaredCount: declaredNativeCount,
     renderedCount: renderedTotalCount,
     declaredNativeCount,
@@ -1854,6 +1894,7 @@ export function isRenderableProcess(processed: GenuiProcessResult): boolean {
   return processed.spec !== null && (processed.errors.length === 0 || isIntentionalBudgetCut(processed))
 }
 
+
 const DECLARED_NODE_PATH_RE = /^(items\[\d+\](?:\.(?:items\[\d+\]|tabs\[\d+\]\.items\[\d+\]|details\[\d+\](?:\[\d+\])?))*)/
 
 function errorNodePath(error: string): string | null {
@@ -1864,7 +1905,6 @@ function errorNodePath(error: string): string | null {
 interface NodeSlot {
   array: unknown[]
   index: number
-
   preserveIndex: boolean
 }
 
@@ -1874,7 +1914,6 @@ function nodeSlotAt(root: Record<string, unknown>, path: string): NodeSlot | und
   let current: unknown = root
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i]!
-
     const list = step[1] === undefined ? current : obj(current)?.[step[1]]
     const index = Number(step[2] ?? step[3])
     if (!Array.isArray(list) || index >= list.length) return undefined
@@ -1909,17 +1948,14 @@ export function partialRepairGenuiSpec(processed: GenuiProcessResult): GenuiSpec
     } else paths.add(nodePath)
   }
   if (paths.size === 0 && overhangPaths.size === 0) return null
-
   const pruned = cloneJsonValue(isComponentRoot(root) ? wrapSingleComponentRoot(root) : root)
   if (pruned === null) return null
-
   const slots = [...paths]
     .map((path) => nodeSlotAt(pruned, path))
     .filter((slot): slot is NodeSlot => slot !== undefined)
   const overhangSlots = [...overhangPaths]
     .map((path) => nodeSlotAt(pruned, path))
     .filter((slot): slot is NodeSlot => slot !== undefined)
-
   for (const { array, index } of overhangSlots) {
     const table = obj(array[index])
     if (table?.type === 'table' && Array.isArray(table.details)) {
@@ -2039,13 +2075,11 @@ function validateChartNode(v: Record<string, unknown>, at: string, errors: strin
   }
   const kind = v.kind === undefined ? 'bars' : v.kind
   const series = Array.isArray(v.series) ? v.series : undefined
-
   if (Array.isArray(v.data) && v.data.length === 0 && (series === undefined || series.length === 0)) {
     errors.push(`${at}.data must not be empty`)
   }
   if (series !== undefined) {
     if (series.length === 0) errors.push(`${at}.series must not be empty`)
-
     if (kind === 'donut') errors.push(`${at}.series is only supported for bars and line`)
     for (let index = 0; index < series.length; index++) {
       const entry = obj(series[index])
@@ -2127,7 +2161,6 @@ function validateNode(value: unknown, depth: number, at: string, errors: string[
     errors.push(`${at}: missing string 'type'`)
     return
   }
-
   for (const key of ['when', 'enableWhen'] as const) {
     if (v[key] === undefined) continue
     const when = obj(v[key])
@@ -2172,10 +2205,9 @@ function validateNode(value: unknown, depth: number, at: string, errors: string[
         break
       }
       if (v.items.length > 8) errors.push(`${at}: 'choices' keeps at most 8 options`)
-
       if (typeof v.submit === 'string' && v.submit.trim() !== ''
         && (typeof v.action !== 'string' || v.action.trim() === '')) {
-        errors.push(`${at}: 'choices' with submit requires action — drop submit for a purely local selection`)
+        errors.push(`${at}: 'choices' with submit requires action — add a non-empty action to send the selection`)
       }
       v.items.slice(0, 8).forEach((item: unknown, index: number) => {
         const choice = obj(item)
@@ -2238,7 +2270,6 @@ function validateNode(value: unknown, depth: number, at: string, errors: string[
       break
     case 'submit':
       if (typeof v.label !== 'string') errors.push(`${at}: type 'submit' requires label (string)`)
-
       break
     case 'badge':
       if (typeof v.label !== 'string' && typeof v.text !== 'string' && typeof v.value !== 'string') {
@@ -2270,7 +2301,6 @@ function validateNode(value: unknown, depth: number, at: string, errors: string[
       if (!Array.isArray(v.items)) errors.push(`${at}: type 'list' requires items (array)`)
       if (Array.isArray(v.items)) {
         let keptItems = 0
-
         for (let i = 0; i < v.items.length; i++) {
           if (keptItems >= GENUI_LIMITS.maxListItems) break
           const value = v.items[i]
@@ -2283,7 +2313,6 @@ function validateNode(value: unknown, depth: number, at: string, errors: string[
       }
       break
     case 'table':
-
       if (!Array.isArray(v.columns) && !hasDerivableTableColumns(v)) errors.push(`${at}: type 'table' requires columns (array)`)
       if (!Array.isArray(v.rows)) errors.push(`${at}: type 'table' requires rows (array)`)
       if (v.types !== undefined && !Array.isArray(v.types)) {
@@ -2340,10 +2369,12 @@ function validateNode(value: unknown, depth: number, at: string, errors: string[
       break
     case 'divider':
     case 'spacer':
-
       break
     case 'json':
       if (!('value' in v)) errors.push(`${at}: type 'json' requires value`)
+      else if (jsonValueTooDeep(v.value, GENUI_LIMITS.maxJsonDepth)) {
+        errors.push(`${at}.value nesting depth exceeds JSON limit ${GENUI_LIMITS.maxJsonDepth}; flatten or split the value`)
+      }
       break
     case 'code':
       if (typeof v.code !== 'string') errors.push(`${at}: type 'code' requires code (string)`)
@@ -2369,6 +2400,31 @@ function validateNode(value: unknown, depth: number, at: string, errors: string[
     case 'entity-card':
       if (typeof v.name !== 'string') errors.push(`${at}: type 'entity-card' requires name (string)`)
       break
+    case 'x-post':
+    case 'linkedin-post': {
+      const author = obj(v.author)
+      if (author === undefined || typeof author.name !== 'string') errors.push(`${at}: type '${type}' requires author.name (string)`)
+      else if (author.avatar !== undefined && safeMediaSrc(author.avatar) === undefined) errors.push(`${at}.author.avatar must be an http(s) or same-origin relative image URL`)
+      const imageLists: Array<[unknown, string]> = []
+      if (type === 'x-post') {
+        if (!Array.isArray(v.posts) || v.posts.length === 0) errors.push(`${at}: type 'x-post' requires posts (non-empty array of {text})`)
+        else {
+          v.posts.slice(0, GENUI_LIMITS.maxXThreadPosts).forEach((post, i) => { const record = obj(post); if (record !== undefined) imageLists.push([record.images, `${at}.posts[${i}].images`]) })
+        }
+        isNum('limit')
+      } else {
+        if (typeof v.text !== 'string') errors.push(`${at}: type 'linkedin-post' requires text (string)`)
+        imageLists.push([v.images, `${at}.images`])
+      }
+      for (const [images, path] of imageLists) {
+        if (images === undefined) continue
+        if (!Array.isArray(images)) { errors.push(`${path} must be an array of image URLs`); continue }
+        images.slice(0, GENUI_LIMITS.maxSocialImages).forEach((src, j) => {
+          if (safeMediaSrc(src) === undefined) errors.push(`${path}[${j}] must be an http(s) or same-origin relative image URL`)
+        })
+      }
+      break
+    }
     case 'popover':
       if (typeof v.label !== 'string' || typeof v.content !== 'string') errors.push(`${at}: type 'popover' requires label and content (strings)`)
       break
@@ -2378,6 +2434,10 @@ function validateNode(value: unknown, depth: number, at: string, errors: string[
         errors.push(`${at}.code length ${v.code.length} exceeds SVG limit ${GENUI_LIMITS.maxCode}; simplify or split the SVG`)
       }
       isNum('height')
+      break
+    case 'visual':
+      if (typeof v.html !== 'string' || !v.html.trim()) errors.push(`${at}.html must be a non-empty HTML fragment`)
+      else if (v.html.length > GENUI_LIMITS.maxCode) errors.push(`${at}.html length ${v.html.length} exceeds code limit ${GENUI_LIMITS.maxCode}; simplify the visual`)
       break
     case 'mermaid':
       if (typeof v.code !== 'string') errors.push(`${at}: type 'mermaid' requires code (string)`)
@@ -2391,6 +2451,9 @@ function validateNode(value: unknown, depth: number, at: string, errors: string[
     case 'timeline':
       if (!Array.isArray(v.items)) errors.push(`${at}: type 'timeline' requires items (array)`)
       break
+    case 'schedule': case 'gantt':
+      validateSchedule(v, at, errors)
+      break
     case 'file-tree':
       if (!Array.isArray(v.items)) errors.push(`${at}: type 'file-tree' requires items (array)`)
       break
@@ -2402,7 +2465,6 @@ function validateNode(value: unknown, depth: number, at: string, errors: string[
       if (!Array.isArray(v.options)) errors.push(`${at}: type 'quiz' requires options (array)`)
       break
     case 'blocks': {
-
       if (!Array.isArray(v.rows)) { errors.push(`${at}: type 'blocks' requires rows (array)`); break }
       isNum('columns')
       v.rows.forEach((entry, i) => {
@@ -2431,13 +2493,12 @@ function validateNode(value: unknown, depth: number, at: string, errors: string[
     case 'arrow':
       break
     case 'diagram':
-      if (typeof v.kind !== 'string') errors.push(`${at}: type 'diagram' requires kind (string)`)
+      if (v.kind !== undefined && typeof v.kind !== 'string') errors.push(`${at}: type 'diagram' requires kind (string)`)
       if (!Array.isArray(v.nodes)) errors.push(`${at}: type 'diagram' requires nodes (array)`)
       if (v.edges !== undefined && !Array.isArray(v.edges)) errors.push(`${at}: type 'diagram' requires edges (array) when present`)
       break
 
     case 'echart':
-
       if (v.option === undefined && v.data === undefined && v.series === undefined
         && (!Array.isArray(v.links) || v.links.length === 0)) {
         errors.push(`${at}: type 'echart' requires option, data, series, or links`)
@@ -2445,7 +2506,6 @@ function validateNode(value: unknown, depth: number, at: string, errors: string[
       isNum('height')
       break
     default:
-
       if (!Object.hasOwn(COMPONENT_SCHEMAS, type)) {
         const lower = type.toLowerCase()
         const hint = GENUI_NATIVE_TYPES.has(lower) ? `; use '${lower}'` : '; use a type from COMPONENT_SCHEMAS'

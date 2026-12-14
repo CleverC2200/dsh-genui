@@ -16,6 +16,7 @@ import { parseDecimalNumber } from './safe-math.ts'
 import { isDatePickerValueValid } from './date-picker.ts'
 import { walkGenuiNodes } from './walk-spec.ts'
 import { repairMap } from './map-data.ts'
+import { useLocaleRevision } from './i18n/index.ts'
 
 export const GENUI_ACTION_DEBOUNCE_MS = 300
 
@@ -54,13 +55,13 @@ function specEquivalent(a: GenuiSpec, b: GenuiSpec): boolean {
 }
 
 function GenuiBlockInstance({ spec, stateKey, animateEntrance = true, initialState, onStateChange, onStateSnapshot }: GenuiBlockProps) {
+  const localeRevision = useLocaleRevision()
   const gap = spec.gap ?? 16
   const copyPreviews = useCopyPreviewState(spec)
   const onAction = useDebouncedAction(useGenuiAction())
   const stateChangeRef = useRef(onStateChange)
   stateChangeRef.current = onStateChange
   const savesExternally = onStateChange !== undefined
-
   const [persisted] = useState(() => initialState ?? (onStateChange !== undefined || stateKey === undefined ? null : loadBlockState(stateKey)))
   const [storedAnswers, setAnswers] = useState<Record<string, string>>(persisted?.answers ?? {})
   const [storedMultiAnswers, setMultiAnswers] = useState<Record<string, string[]>>(persisted?.multiAnswers ?? {})
@@ -93,7 +94,6 @@ function GenuiBlockInstance({ spec, stateKey, animateEntrance = true, initialSta
     return { numeric, secret, declared, fieldOptions, datePickers, segmentedDefaults }
   }, [spec])
   const secretFields = fieldKinds.secret
-
   const [fieldState, setFieldState] = useState(() => {
     const fields = Object.fromEntries(Object.entries(persisted?.fields ?? {}).filter(([id]) => !secretFields.has(id)))
     const numericValues = Object.fromEntries(Object.entries(fields).filter(([id, value]) =>
@@ -107,7 +107,6 @@ function GenuiBlockInstance({ spec, stateKey, animateEntrance = true, initialSta
       if (datePicker !== undefined && value !== '' && !isDatePickerValueValid(value, datePicker.mode, datePicker.min, datePicker.max)) return [id, '']
       return [id, fieldKinds.fieldOptions.get(id)?.has(value) === false ? (fieldKinds.segmentedDefaults.get(id) ?? '') : value]
     })), [fieldState.fields, fieldKinds, secretFields])
-
   useEffect(() => {
     setFieldState(prev => {
       const entries = Object.entries(prev.fields).filter(([id]) => fieldKinds.declared.has(id) && !secretFields.has(id))
@@ -124,23 +123,24 @@ function GenuiBlockInstance({ spec, stateKey, animateEntrance = true, initialSta
   const computedSpec = useMemo(() => {
     const numericValues = Object.fromEntries(Object.entries(fieldState.numericValues).filter(([id]) => fieldKinds.numeric.has(id)))
     return resolveComputedSpec(spec, evaluateComputed(spec, { ...fields, ...numericValues }))
-  }, [spec, fields, fieldState.numericValues, fieldKinds])
+  }, [spec, fields, fieldState.numericValues, fieldKinds, localeRevision])
   const submissionRegistry = useMemo(() => compileSubmissionRegistry(computedSpec), [computedSpec])
   const answers = useMemo(() => Object.fromEntries(Object.entries(storedAnswers).filter(([group, choice]) => {
     const member = submissionRegistry.members.get(group)
     return member?.kind === 'radio' && member.options.includes(choice)
   })), [storedAnswers, submissionRegistry])
-  const multiAnswers = useMemo(() => Object.fromEntries(Object.entries(storedMultiAnswers).flatMap(([group, choices]) => {
-    const member = submissionRegistry.members.get(group)
-    return member?.kind === 'checkbox' ? [[group, choices.filter(choice => member.choices.has(choice))]] : []
-  })), [storedMultiAnswers, submissionRegistry])
+  const multiAnswers = useMemo(() => Object.fromEntries([...submissionRegistry.members].flatMap(([group, member]) => {
+    if (member.kind !== 'checkbox') return []
+    const recorded = Object.hasOwn(storedMultiAnswers, group) ? storedMultiAnswers[group] : undefined
+    const legacy = member.limit !== undefined && Object.hasOwn(storedAnswers, group) ? storedAnswers[group] : undefined
+    const choices = recorded ?? (legacy !== undefined && member.choices.has(legacy) ? [legacy] : undefined)
+    return choices === undefined ? [] : [[group, choices.filter(choice => member.choices.has(choice)).slice(0, member.limit ?? choices.length)]]
+  })), [storedAnswers, storedMultiAnswers, submissionRegistry])
   const [locked, setLocked] = useState(persisted?.locked === true)
   const [round, setRound] = useState(0)
-
   const invalidNumericFields = useMemo(() => new Set(Object.entries(fields)
     .filter(([id, value]) => fieldKinds.numeric.has(id) && value.trim() !== '' && parseDecimalNumber(value) === undefined)
     .map(([id]) => id)), [fields, fieldKinds])
-
   const hiddenKeys = useMemo(
     () => collectHiddenKeys(computedSpec.items, { fields, answers, multiAnswers }),
     [computedSpec, fields, answers, multiAnswers],
@@ -149,21 +149,24 @@ function GenuiBlockInstance({ spec, stateKey, animateEntrance = true, initialSta
     setAnswers(prev => (prev[group] === choice ? prev : { ...prev, [group]: choice }))
   }, [])
   const setMultiAnswer = useCallback((group: string, choice: string, checked: boolean) => {
+    const member = submissionRegistry.members.get(group)
     setMultiAnswers(prev => {
-      const current = prev[group] ?? []
+      const recorded = Object.hasOwn(prev, group) ? prev[group] : undefined
+      let current = recorded ?? (Object.hasOwn(multiAnswers, group) ? multiAnswers[group] : undefined) ?? []
+      if (member?.kind === 'checkbox' && member.limit !== undefined) {
+        current = current.filter(value => member.choices.has(value)).slice(0, member.limit)
+        if (!member.choices.has(choice) || (checked && !current.includes(choice) && current.length >= member.limit)) return prev
+      }
       const next = checked
         ? current.includes(choice) ? current : [...current, choice]
         : current.filter(item => item !== choice)
-      const hadGroup = Object.prototype.hasOwnProperty.call(prev, group)
-      if (hadGroup && next.length === current.length && next.every((item, index) => item === current[index])) {
+      if (recorded !== undefined && next.length === recorded.length && next.every((item, index) => item === recorded[index])) {
         return prev
       }
-
       return { ...prev, [group]: next }
     })
-  }, [])
+  }, [multiAnswers, submissionRegistry])
   const setField = useCallback((id: string, value: string) => {
-
     if (secretFields.has(id)) return
     setFieldState(prev => {
       const validNumber = fieldKinds.numeric.has(id) && (value.trim() === '' || parseDecimalNumber(value) !== undefined)
@@ -207,11 +210,9 @@ function GenuiBlockInstance({ spec, stateKey, animateEntrance = true, initialSta
   }, [durableState, onStateSnapshot])
   const durableRef = useRef(durableState)
   durableRef.current = durableState
-
   useEffect(() => () => {
     if (!savesExternally && stateKey !== undefined) saveBlockState(stateKey, durableRef.current)
   }, [stateKey, savesExternally])
-
   const trackedAction = useMemo(() => {
     if (onAction === undefined) return undefined
     return (action: string, payload: Record<string, unknown>): void => {
@@ -219,7 +220,6 @@ function GenuiBlockInstance({ spec, stateKey, animateEntrance = true, initialSta
       onAction(action, payload)
     }
   }, [onAction])
-
   useEffect(() => {
     if (savesExternally) {
       stateChangeRef.current?.(durableState)
@@ -229,7 +229,6 @@ function GenuiBlockInstance({ spec, stateKey, animateEntrance = true, initialSta
     const timer = setTimeout(() => saveBlockState(stateKey, durableState), 300)
     return () => clearTimeout(timer)
   }, [stateKey, durableState, savesExternally])
-
   useEffect(() => {
     recordFence(spec)
   }, [spec])
@@ -239,7 +238,6 @@ function GenuiBlockInstance({ spec, stateKey, animateEntrance = true, initialSta
         {computedSpec.title !== undefined && <div className={css.banner}>{renderInline(computedSpec.title)}</div>}
         <div className={css.col} style={{ gap: `${gap}px` }}>
           {computedSpec.items.map((c, i) => (
-
             <div
               key={i}
               className={css.reveal}
@@ -248,7 +246,6 @@ function GenuiBlockInstance({ spec, stateKey, animateEntrance = true, initialSta
                 ...(!animateEntrance || persisted !== null ? { animation: 'none' } : {}),
               }}
               onAnimationEnd={event => {
-
                 if (event.target === event.currentTarget) event.currentTarget.style.animation = 'none'
               }}
             >

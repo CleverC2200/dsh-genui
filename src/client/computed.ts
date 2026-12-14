@@ -2,6 +2,7 @@ import { GENUI_CHECKBOX_VALUE, GENUI_COMPUTED_CELL } from './spec.ts'
 import type { GenuiComputed, GenuiComputedCell, GenuiComputedFormat, GenuiNode, GenuiSpec } from './spec.ts'
 import { compileMathExprProgram, parseDecimalNumber } from './safe-math.ts'
 import { GENUI_LIMITS } from './genui-runtime/index.ts'
+import { t } from './i18n/runtime.ts'
 import { walkGenuiNodes } from './walk-spec.ts'
 
 const COMPUTED_ID = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
@@ -17,6 +18,7 @@ const COMPUTED_TEMPLATE_FIELDS: Record<string, ReadonlySet<string>> = {
   audio: new Set(['alt']),
   video: new Set(['alt']),
   svg: new Set(['title']),
+  visual: new Set(['title']),
   badge: new Set(['label']),
   hero: new Set(['title', 'subtitle', 'value', 'label', 'delta']),
   stat: new Set(['label', 'value', 'delta']),
@@ -30,7 +32,7 @@ const COMPUTED_TEMPLATE_FIELDS: Record<string, ReadonlySet<string>> = {
   radio: new Set(['label', 'explanation']),
   card: new Set(['title', 'eyebrow']),
   list: new Set(['items']),
-  table: new Set(['columns']),
+  table: new Set(['columns', 'rows']),
   blocks: new Set(['title', 'caption']),
   accordion: new Set(['items']),
   tabs: new Set(['tabs']),
@@ -270,7 +272,7 @@ function resolveComputedValue(
 ): unknown {
   if (typeof value === 'string') {
     if (!templateAllowed || key === 'id' || key === 'type' || key === 'expr' || key === 'action' || key === 'href' || key === 'src' || key === 'poster') return value
-    return value.replace(COMPUTED_REFERENCE_PATTERN, (_match, id: string) => result.formatted[id] ?? '无效输入')
+    return value.replace(COMPUTED_REFERENCE_PATTERN, (_match, id: string) => result.formatted[id] ?? t('computed.invalidValue'))
   }
   if (nodeScope === false && !referenceAllowed && !templateAllowed) return value
   if (Array.isArray(value)) return value.map(item => resolveComputedValue(item, undefined, result, referenceAllowed, chartReference, tableCellReference, templateAllowed, nodeScope))
@@ -278,7 +280,7 @@ function resolveComputedValue(
   const record = value as Record<string, unknown>
   const nodeType = nodeScope === true ? record.type : undefined
   if (referenceAllowed && Object.keys(record).length === 1 && typeof record.$computed === 'string') {
-    if (!Object.hasOwn(result.values, record.$computed)) return chartReference ? null : '无效输入'
+    if (!Object.hasOwn(result.values, record.$computed)) return chartReference ? null : t('computed.invalidValue')
     const computedValue = result.values[record.$computed]!
     if (tableCellReference) {
       const cell: GenuiComputedCell = {
@@ -303,11 +305,9 @@ function resolveComputedValue(
       getComputedTemplateScope(nodeType, entryKey, templateAllowed),
       getComputedChildNodeScope(nodeType, entryKey, nodeScope)),
   ]))
-
   if (nodeType === 'checkbox' && typeof record.label === 'string') {
     Object.assign(resolved, { [GENUI_CHECKBOX_VALUE]: record.label })
   }
-
   if (nodeType === 'chart' && Array.isArray(resolved.data)) {
     resolved.data = resolved.data.filter(point => point !== null && typeof point === 'object'
       && (point as Record<string, unknown>).value !== null)

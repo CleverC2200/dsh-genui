@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { partialRepairGenuiSpec, processGenuiSpec, repairGenuiSpec, validateGenuiSpec } from '../src/client/guard.ts'
 import { COMPONENT_SCHEMAS } from '../src/client/genui-runtime/schema.ts'
+import { GENUI_LIMITS } from '../src/client/genui-runtime/index.ts'
 import { normalizeGenuiSpec } from '../src/client/genui-runtime/normalize.ts'
 import { diagnoseUnknownGenuiFields } from '../src/client/genui-runtime/diagnostics.ts'
 import { validateRenderableChartSemantics } from '../src/plugin/chart-contract.ts'
@@ -121,7 +122,6 @@ describe('GenUI runtime schema normalization', () => {
     expect(COMPONENT_SCHEMAS.card.optional.title).toBe('string')
     expect(COMPONENT_SCHEMAS.chart.required).toEqual([])
     expect(COMPONENT_SCHEMAS.chart.oneOfRequired).toEqual([['data', 'series']])
-
     expect(COMPONENT_SCHEMAS.chart.conditionalRequired).toHaveLength(1)
     expect(COMPONENT_SCHEMAS.chart.conditionalRequired[0]!.when).toEqual({ field: 'kind', equals: 'donut' })
     expect(COMPONENT_SCHEMAS.chart.fields.horizontal).toBe('boolean')
@@ -164,7 +164,6 @@ describe('GenUI runtime schema normalization', () => {
   })
 
   it('validates enum domains from the runtime registry', () => {
-
     expect(validateGenuiSpec({ items: [{ type: 'callout', content: 'x', tone: 'purple' }] }).errors)
       .toContain('items[0].tone must be one of info, success, warning, error')
     expect(validateGenuiSpec({ items: [{ type: 'callout', content: 'x', tone: 'warn' }] }).errors).toEqual([])
@@ -203,21 +202,17 @@ describe('GenUI runtime schema normalization', () => {
     expect(validateGenuiSpec({ items: [{ type: 'divider', label: '数据' }] }).ok).toBe(true)
     expect(repairGenuiSpec({ items: [{ type: 'divider', label: '数据' }] })?.items[0])
       .toEqual({ type: 'divider', label: '数据' })
-
     const normalized = normalizeGenuiSpec({ items: [{ type: 'divider', title: '数据' }] })
     expect(normalized.value).toEqual({ items: [{ type: 'divider', label: '数据' }] })
     expect(normalized.warnings.map(warning => [warning.path, warning.field, warning.canonical]))
       .toEqual([['items[0].title', 'title', 'label']])
-
     expect((repairGenuiSpec({ items: [{ type: 'divider', label: '标'.repeat(80) }] })?.items[0] as { label?: string }).label)
       .toHaveLength(64)
-
     expect(diagnoseUnknownGenuiFields({ items: [{ type: 'divider', typo: 1 }] }))
       .toMatchObject([{ path: 'items[0].typo', field: 'typo', type: 'divider' }])
   })
 
   it('carries the B1/B3/B4 anthology fields through validation and repair', () => {
-
     expect(validateGenuiSpec({ items: [
       { type: 'text', size: 'display', content: '开篇', align: 'center' },
       { type: 'text', content: '正文', center: true },
@@ -228,13 +223,10 @@ describe('GenUI runtime schema normalization', () => {
       .toContain('items[0].size must be one of display, h1, h2, h3, body, muted, caption')
     const text = repairGenuiSpec({ items: [{ type: 'text', content: '开篇', size: 'display', align: 'right' }] })?.items[0]
     expect(text).toEqual({ type: 'text', content: '开篇', size: 'display', align: 'right' })
-
     expect(repairGenuiSpec({ items: [{ type: 'card', eyebrow: '第'.repeat(80), title: 'T', items: [] }] })?.items[0])
       .toMatchObject({ eyebrow: '第'.repeat(64), title: 'T' })
-
     expect(repairGenuiSpec({ items: [{ type: 'image', src: 'https://example.com/a.png', alt: 'A', caption: '来源：X' }] })?.items[0])
       .toEqual({ type: 'image', src: 'https://example.com/a.png', alt: 'A', caption: '来源：X' })
-
     expect(diagnoseUnknownGenuiFields({ items: [
       { type: 'card', items: [], caption: 'x' },
       { type: 'image', src: 'https://example.com/a.png', eyebrow: 'x' },
@@ -317,7 +309,6 @@ describe('GenUI runtime schema normalization', () => {
   })
 
   it('derives table columns from a headerless 2D rows/data body', () => {
-
     const headed = processGenuiSpec({ items: [
       { type: 'table', data: [['#', '任务'], ['t1', '后端'], ['t2', '前端']] },
     ] })
@@ -441,7 +432,6 @@ describe('GenUI runtime schema normalization', () => {
   })
 
   it('shares complete chart renderability errors between process and chart-contract', () => {
-
     const raw = { items: [{
       type: 'chart',
       kind: 'line',
@@ -541,5 +531,82 @@ describe('GenUI runtime schema normalization', () => {
       { type: 'callout', content: 'hello', tone: 'info' },
       { type: 'steps', steps: [{ title: 'one' }] },
     ] })
+  })
+})
+
+describe('GenUI pre-validation walks: depth guards', () => {
+  it.each(['file-tree', 'keyvalue'] as const)('rejects deeply nested record arrays without recursive normalization: %s', type => {
+    let nested: unknown = type === 'file-tree' ? { name: 'leaf' } : { key: 'a', value: 'b' }
+    for (let i = 0; i < 4000; i++) nested = [nested]
+    const raw = { items: [{ type, [type === 'file-tree' ? 'items' : 'pairs']: nested }] }
+    expect(() => normalizeGenuiSpec(raw)).not.toThrow()
+    const result = processGenuiSpec(raw)
+    expect(result.errors.length).toBeGreaterThan(0)
+    expect(() => JSON.stringify(result.spec)).not.toThrow()
+  })
+
+  it('rejects malformed arrays inside file-tree children while keeping normal siblings', () => {
+    let nested: unknown = { name: 'bad' }
+    for (let i = 0; i < 4000; i++) nested = [nested]
+    const result = processGenuiSpec({ items: [{ type: 'file-tree', items: [
+      { label: 'parent', children: [nested, { label: 'valid' }] },
+    ] }] })
+    expect(result.errors.length).toBeGreaterThan(0)
+    expect(result.spec?.items[0]).toEqual({ type: 'file-tree', items: [
+      { name: 'parent', type: 'dir', children: [{ name: 'valid' }] },
+    ] })
+  })
+
+  const chain = (depth: number, leaf: unknown = { type: 'text', content: 'leaf' }): Record<string, unknown> => {
+    let node: unknown = leaf
+    for (let i = 0; i < depth; i++) node = { type: 'col', items: [node] }
+    return node as Record<string, unknown>
+  }
+  const deepest = (root: unknown, steps: number): Record<string, unknown> => {
+    let node = root as Record<string, unknown>
+    for (let i = 0; i < steps; i++) node = (node.items as Record<string, unknown>[])[0]!
+    return node
+  }
+
+  it('normalizes exactly the rendered levels and leaves the over-deep tail untouched', () => {
+    const atLimit = normalizeGenuiSpec({ items: [chain(GENUI_LIMITS.maxDepth, { type: 'select', items: ['a'] })] })
+    expect(deepest(atLimit.value, GENUI_LIMITS.maxDepth + 1).options).toEqual(['a'])
+    const overLimit = normalizeGenuiSpec({ items: [chain(GENUI_LIMITS.maxDepth + 1, { type: 'select', items: ['a'] })] })
+    expect(deepest(overLimit.value, GENUI_LIMITS.maxDepth + 2).items).toEqual(['a'])
+    expect(() => normalizeGenuiSpec({ items: [chain(4000)] })).not.toThrow()
+  })
+
+  it('accepts depth maxDepth and rejects the next level through the whole pipeline', () => {
+    const accepted = processGenuiSpec({ items: [chain(GENUI_LIMITS.maxDepth)] })
+    expect(accepted.errors).toEqual([])
+    expect(accepted.renderedNativeCount).toBe(GENUI_LIMITS.maxDepth + 1)
+    const rejected = processGenuiSpec({ items: [chain(GENUI_LIMITS.maxDepth + 1)] })
+    expect(rejected.errors.some(error => error.includes(`exceeds max depth ${GENUI_LIMITS.maxDepth}`))).toBe(true)
+    expect(rejected.renderedNativeCount).toBe(GENUI_LIMITS.maxDepth + 1)
+    expect(() => processGenuiSpec({ items: [chain(4000)] })).not.toThrow()
+  })
+
+  it('stops unknown-field diagnostics at maxDepth', () => {
+    const leaf = { type: 'text', content: 'leaf', bogus: 1 }
+    const atLimit = diagnoseUnknownGenuiFields({ items: [chain(GENUI_LIMITS.maxDepth, leaf)] })
+    expect(atLimit.some(warning => warning.path.endsWith('.bogus'))).toBe(true)
+    const overLimit = diagnoseUnknownGenuiFields({ items: [chain(GENUI_LIMITS.maxDepth + 1, leaf)] })
+    expect(overLimit.some(warning => warning.path.endsWith('.bogus'))).toBe(false)
+    expect(() => diagnoseUnknownGenuiFields({ items: [chain(4000, leaf)] })).not.toThrow()
+  })
+
+  it('stops the file-tree directory walk at maxTreeDepth', () => {
+    const tree = (levels: number): Record<string, unknown> => {
+      let node: Record<string, unknown> = { label: 'leaf' }
+      for (let level = 1; level < levels; level++) node = { label: `n${level}`, children: [node] }
+      return node
+    }
+    expect(() => processGenuiSpec({ items: [{ type: 'file-tree', items: [tree(4000)] }] })).not.toThrow()
+    const processed = processGenuiSpec({ items: [{ type: 'file-tree', items: [tree(GENUI_LIMITS.maxTreeDepth + 3)] }] })
+    let node = ((processed.spec!.items[0] as Record<string, unknown>).items as Record<string, unknown>[])[0]!
+    let level = 0
+    while (Array.isArray(node.children)) { node = (node.children as Record<string, unknown>[])[0]!; level += 1 }
+    expect(level).toBe(GENUI_LIMITS.maxTreeDepth)
+    expect(node.type).toBe('dir')
   })
 })

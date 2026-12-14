@@ -99,7 +99,6 @@ describe('Map real-browser acceptance contract (no browser launched)', () => {
   })
   it('keeps the actual running-browser audit rejecting every forbidden flag and valued variant', async () => {
     const runner = await readFile('scripts/map-acceptance/run.mjs', 'utf8')
-
     const audit = runner.match(/      const forbidden = \[[^\n]+\]\n      assert\.ok\([^\n]+\)/u)?.[0]
     expect(audit).toBeDefined()
     const check = new Function('assert', 'command', audit!)
@@ -168,12 +167,12 @@ describe('Map real-browser acceptance contract (no browser launched)', () => {
     expect(safeMapError(new Error('http://127.0.0.1:3190/?token=secret-token&key=other'))).toBe('http://127.0.0.1:3190/?token=[redacted]&key=[redacted]')
     expect(safeMapError('x'.repeat(3000))).toHaveLength(2500)
   })
-  it('sanitizes Map-only throw, outer console and host-log tail without changing other modes', async () => {
+  it('sanitizes Map and compatibility errors without changing other modes', async () => {
     const runner = await readFile('scripts/map-acceptance/run.mjs', 'utf8')
     const e2e = await readFile('scripts/e2e.mjs', 'utf8')
     expect(runner).toContain('throw new Error(safeMapError(error))')
-    expect(e2e).toContain("console.error('✗ e2e 异常:', MAP ? safeMapError(e) : e)")
-    expect(e2e).toContain("console.error(MAP ? safeMapError(lines.join('\\n') || '(空)')")
+    expect(e2e).toContain("console.error('✗ e2e 异常:', MAP || COMPAT ? safeMapError(e) : e)")
+    expect(e2e).toContain("console.error(MAP || COMPAT ? safeMapError(lines.join('\\n') || '(空)')")
   })
   it('prepares pinned official replay and explicitly excludes rc.1 host-action claims', async () => {
     const root = await mkdtemp(join(tmpdir(), 'map-replay-contract-')); directories.push(root)
@@ -199,9 +198,9 @@ describe('Map real-browser acceptance contract (no browser launched)', () => {
     expect(await readFile(prepared.auditFile, 'utf8')).toBe('')
     expect(await readFile(patch[1].insert[0].name, 'utf8')).toContain('Refusing unexpected or extra model calls')
   })
-  it('preserves older host coverage and requires exact latest RC browser acceptance', async () => {
+  it('retains established host checks and verifies packed GenUI on the current RC and alpha', async () => {
     const workflow = parse(await readFile('.github/workflows/ci.yml', 'utf8'))
-    expect(Object.keys(workflow.jobs)).toEqual(['check', 'browser-text-newlines', 'windows-pack', 'published-alpha', 'published-current'])
+    expect(Object.keys(workflow.jobs)).toEqual(['check', 'browser-text-newlines', 'windows-pack', 'published-host', 'alpha-prompt'])
     expect(workflow.permissions).toBeUndefined()
     expect(workflow.jobs.check.strategy.matrix.include.map((lane: { 'host-ref': string }) => lane['host-ref']))
       .toEqual(['dsh-v0.2.0-rc.1', 'dsh-v0.2.1-rc.3', 'dsh-v0.2.1-rc.3'])
@@ -209,44 +208,103 @@ describe('Map real-browser acceptance contract (no browser launched)', () => {
     const step = steps.find((s: { name?: string }) => s.name?.startsWith('Map real browser'))
     expect(step.run).toContain('--smoke --map --install tarball')
     expect(step.run).toContain('steps.pack.outputs.sha256')
+    expect(steps.find((s: { name?: string }) => s.name === 'Verify and pack plugin tarball').run).toContain('--prebuilt')
     const archive = steps.find((s: { name?: string }) => s.name === 'Archive synthetic Map browser evidence')
     expect(archive.with['retention-days']).toBe(7)
     expect(archive.with.path).not.toMatch(/HOME|\.log|profile|events\.jsonl/)
-    const alpha = workflow.jobs['published-alpha'].steps
-    expect(alpha.find((s: { name?: string }) => s.name === 'Install exact published alpha host').run).toContain('prepare-published-host.mjs 0.2.2-alpha.2')
-    expect(alpha.find((s: { name?: string }) => s.name === 'Alpha packed Map browser acceptance').run).toContain('--smoke --map --install tarball')
-    const current = workflow.jobs['published-current'].steps
-    expect(current.find((s: { name?: string }) => s.name === 'Check published current API').run).toContain('check:host-api dsh-v0.2.2-rc.1')
-    expect(current.find((s: { name?: string }) => s.name === 'Check previous published RC API').run).toContain('check:host-api dsh-v0.2.1-rc.5')
-    expect(current.find((s: { name?: string }) => s.name === 'Install exact published current host').run).toContain('prepare-published-host.mjs 0.2.2-rc.1')
-    for (const name of ['Current packed gallery and computed acceptance', 'Current packed Map browser acceptance']) {
-      const acceptance = current.find((s: { name?: string }) => s.name === name)
+    const windowsPack = workflow.jobs['windows-pack'].steps
+    expect(windowsPack.some((s: { name?: string }) => s.name === 'Build')).toBe(false)
+    expect(windowsPack.find((s: { name?: string }) => s.name === 'Pack').run).toBe('npm pack --json')
+    const published = workflow.jobs['published-host']
+    expect(published.strategy.matrix.include).toEqual([
+      { channel: 'alpha', version: '0.2.2-alpha.2', 'host-ref': 'dsh-v0.2.2-alpha.2', 'previous-host-ref': '' },
+      { channel: 'current', version: '0.2.2-rc.5', 'host-ref': 'dsh-v0.2.2-rc.5', 'previous-host-ref': 'dsh-v0.2.1-rc.5' },
+    ])
+    const publishedSteps = published.steps
+    expect(publishedSteps.find((s: { name?: string }) => s.name === 'Check published host API').run).toContain('matrix.host-ref')
+    const olderRCs = publishedSteps.find((s: { name?: string }) => s.name === 'Check previous published RC APIs')
+    expect(olderRCs.if).toBe("matrix.previous-host-ref != ''")
+    expect(olderRCs.run).toContain('matrix.previous-host-ref')
+    expect(olderRCs.run).toContain('check:host-api dsh-v0.2.2-rc.1')
+    expect(publishedSteps.find((s: { name?: string }) => s.name === 'Install exact published host').run).toContain('matrix.version')
+    for (const name of ['Packed gallery and computed acceptance', 'Packed Map browser acceptance']) {
+      const acceptance = publishedSteps.find((s: { name?: string }) => s.name === name)
       expect(acceptance.run).toContain('steps.pack.outputs.sha256')
-      expect(acceptance.env.DSH_HOST_VERSION).toBe('0.2.2-rc.1')
+      expect(acceptance.env.DSH_HOST_VERSION).toBe('${{ matrix.version }}')
       expect(acceptance['continue-on-error']).not.toBe(true)
     }
+    expect(workflow.jobs['alpha-prompt'].strategy.matrix.version).toEqual(['0.2.3-alpha.3', '0.2.3-alpha.4'])
+    const promptSteps = workflow.jobs['alpha-prompt'].steps
+    const pack = promptSteps.findIndex((s: { id?: string }) => s.id === 'pack')
+    const prompt = promptSteps.findIndex((s: { name?: string }) => s.name === 'Assemble prompt with packed GenUI')
+    expect(pack).toBeGreaterThanOrEqual(0)
+    expect(prompt).toBeGreaterThan(pack)
+    expect(promptSteps[prompt].run).toContain('check-published-host-prompt.mjs')
+    expect(promptSteps[prompt].run).toContain('steps.pack.outputs.tarball')
+    expect(promptSteps[prompt].run).toContain('steps.pack.outputs.sha256')
+    expect(promptSteps[prompt]['continue-on-error']).not.toBe(true)
+    const preview = promptSteps.find((s: { name?: string }) => s.name === 'Packed 0.2.3 alpha conversation acceptance')
+    expect(preview.run).toContain('steps.pack.outputs.sha256')
+    expect(preview.env.DSH_HOST_VERSION).toBe('${{ matrix.version }}')
+    expect(preview['continue-on-error']).not.toBe(true)
   })
-  it('requires successful older-host API and latest RC packed browser acceptance before npm publication', async () => {
+  it('pins the alpha host Cordis family before npm installation', async () => {
+    const source = await readFile('scripts/prepare-published-host.mjs', 'utf8')
+    const versions = [
+      ['@deepseek-ai/cordis', '4.0.6-alpha.1'],
+      ['@deepseek-ai/cosmokit', '1.8.7-alpha.1'],
+      ['@deepseek-ai/cordis-plugin-group', '1.0.6-alpha.1'],
+      ['@deepseek-ai/cordis-plugin-hmr', '1.0.21-alpha.1'],
+      ['@deepseek-ai/cordis-plugin-include', '1.0.11-alpha.1'],
+      ['@deepseek-ai/cordis-plugin-loader', '1.0.7-alpha.1'],
+      ['@deepseek-ai/cordis-plugin-logger-console', '1.0.6-alpha.1'],
+      ['@deepseek-ai/cordis-plugin-timer', '1.1.8-alpha.1'],
+      ['@deepseek-ai/schemastery', '3.18.6-alpha.1'],
+    ]
+    const selection = source.indexOf('const overrides = { ...manifestOverrides, ...HOST_DEPENDENCY_OVERRIDES[version] }')
+    const write = source.indexOf('stringify({ overrides, allowBuilds:')
+    const install = source.indexOf("execFileSync('pnpm', ['add'")
+    expect(selection).toBeGreaterThan(0)
+    expect(write).toBeGreaterThan(selection)
+    expect(write).toBeLessThan(install)
+    expect(source).toContain('const manifestOverrides = Object.fromEntries(Object.entries(manifest.dependencies ?? {})')
+    for (const [name, version] of versions) expect(source).toContain(`'${name}': '${version}'`)
+  })
+  it('requires older RC APIs, current RC browser replay and the new alpha prompt before publication', async () => {
     const workflow = parse(await readFile('.github/workflows/release.yml', 'utf8'))
+    expect(workflow.jobs.compatibility.uses).toBe('./.github/workflows/compatibility.yml')
+    expect(workflow.jobs.publish.needs).toBe('compatibility')
+    const matrix = parse(await readFile('.github/workflows/compatibility.yml', 'utf8'))
+    expect(matrix.jobs['exact-host'].strategy.matrix.version).toBe('${{ fromJSON(needs.package.outputs.versions) }}')
+    expect(matrix.jobs['exact-host'].steps.at(-1).run).toContain('--smoke --compat --install tarball')
     const steps = workflow.jobs.publish.steps
+    expect(steps.find((s: { id?: string }) => s.id === 'pack').run).toContain('sha256sum --check')
     const publish = steps.findIndex((s: { name?: string }) => s.name === 'Publish to npm')
-    for (const name of ['Check published alpha API', 'Install exact published alpha host', 'Alpha packed gallery and computed acceptance', 'Alpha packed Map browser acceptance', 'Check published current API', 'Check previous published RC API', 'Install exact published current host', 'Current packed gallery and computed acceptance', 'Current packed Map browser acceptance']) {
+    for (const name of ['Check published alpha API', 'Install exact published alpha host', 'Alpha packed gallery and computed acceptance', 'Alpha packed Map browser acceptance', 'Check published current API', 'Check previous published RC APIs', 'Install exact published current host', 'Current packed gallery and computed acceptance', 'Current packed Map browser acceptance', 'DSH 0.2.3-alpha.3 prompt assembly', 'DSH 0.2.3-alpha.4 prompt assembly', 'Install exact published preview host', 'Preview packed conversation acceptance']) {
       const index = steps.findIndex((s: { name?: string }) => s.name === name)
       expect(index).toBeGreaterThanOrEqual(0)
       expect(index).toBeLessThan(publish)
       expect(steps[index]['continue-on-error']).not.toBe(true)
     }
-    expect(steps.find((s: { name?: string }) => s.name === 'Check published current API').run).toContain('check:host-api dsh-v0.2.2-rc.1')
-    expect(steps.find((s: { name?: string }) => s.name === 'Install exact published current host').run).toContain('prepare-published-host.mjs 0.2.2-rc.1')
+    expect(workflow.jobs.publish.env.CURRENT_HOST_VERSION).toBe('0.2.2-rc.5')
+    expect(workflow.jobs.publish.env.PREVIEW_HOST_VERSION).toBe('0.2.3-alpha.4')
+    const preview = steps.find((s: { name?: string }) => s.name === 'Preview packed conversation acceptance')
+    expect(preview.run).toContain('steps.pack.outputs.sha256')
+    expect(preview.env.DSH_HOST_VERSION).toBe('${{ env.PREVIEW_HOST_VERSION }}')
+    expect(steps.find((s: { name?: string }) => s.name === 'Check published current API').run).toContain('dsh-v$CURRENT_HOST_VERSION')
+    expect(steps.find((s: { name?: string }) => s.name === 'Install exact published current host').run).toContain('prepare-published-host.mjs "$CURRENT_HOST_VERSION"')
+    const prompt = steps.find((s: { name?: string }) => s.name === 'DSH 0.2.3-alpha.3 prompt assembly')
+    expect(prompt.run).toContain('check-published-host-prompt.mjs')
+    expect(prompt.run).toContain('steps.pack.outputs.sha256')
     for (const name of ['Current packed gallery and computed acceptance', 'Current packed Map browser acceptance']) {
-      expect(steps.find((s: { name?: string }) => s.name === name).env.DSH_HOST_VERSION).toBe('0.2.2-rc.1')
+      expect(steps.find((s: { name?: string }) => s.name === name).env.DSH_HOST_VERSION).toBe('${{ env.CURRENT_HOST_VERSION }}')
     }
   })
   it('keeps Map mode separate from existing Gallery/Sidechat and validates before port probing', async () => {
     const source = await readFile('scripts/e2e.mjs', 'utf8')
     expect(source.indexOf('validateMapMode({')).toBeLessThan(source.indexOf('const probe = createServer()'))
     expect(source).toContain('MAP ? mapBrowserLaunchOptions(process.env.E2E_CHROMIUM)')
-    expect(source).toContain('} else if (SMOKE) {\n    galleryAssets = await startGalleryImageServer()')
+    expect(source).toContain('if (!COMPAT) galleryAssets = await startGalleryImageServer()')
     expect(source).toContain('await runGalleryFixedContexts({')
     expect(source).toContain('await runSidechatCI({')
   })

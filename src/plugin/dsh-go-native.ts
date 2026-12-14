@@ -47,7 +47,7 @@ export function nativeDocument(events: readonly SessionEvent[],sessionId: string
       if (block.type !== 'text') continue
       for (const fence of extractDshUiFences(block.text)) {
         if (!fence.closed) continue
-        try { accept(JSON.parse(fence.raw),event.seq) } catch {                                                           }
+        try { accept(JSON.parse(fence.raw),event.seq) } catch {  }
       }
     }
   }
@@ -80,18 +80,17 @@ function effectiveState(spec: GenuiSpec,saved: NativeState = emptyNativeState())
   return saved
 }
 
-export function installDshGoNative(ctx: Context): void {
+export function installDshGoNative(ctx: Context, fenceEnabled = true): void {
   ctx.inject(['dshGo','systemPrompt'],native => {
     native.effect(() => native.systemPrompt.section({
       name:'genui:native',order:native.systemPrompt.getSectionOrder('STRUCTURED_OUTPUT'),
-      text:'This host can also serve dsh-go; an installed bridge does NOT identify the active client. Preserve the full ordinary GenUI items spec and all web capabilities. When validate_dsh_ui returns native_fence_json, that exact JSON works in both clients; never hand-edit its derived children. If the user is using the native App, validate even small inline fences and use the GenUI native panel for local controls and exact callbacks. A missing native projection must never remove advanced content from the original spec or downgrade a web reply. Native [dsh-ui reply] carries only the visible title and choice; respond to that visible choice in context. Keep the existing [genui-action] payload protocol for panel actions. Explain native limitations only when relevant to the user’s current client.',
+      text:fenceEnabled ? 'This host can also serve dsh-go; an installed bridge does NOT identify the active client. Preserve the full ordinary GenUI items spec and all web capabilities. When validate_dsh_ui returns native_fence_json, that exact JSON works in both clients; never hand-edit its derived children. If the user is using the native App, validate even small inline fences and use the GenUI native panel for local controls and exact callbacks. A missing native projection must never remove advanced content from the original spec or downgrade a web reply. Native [dsh-ui reply] carries only the visible title and choice; respond to that visible choice in context. Keep the existing [genui-action] payload protocol for panel actions. Explain native limitations only when relevant to the user’s current client.' : 'This host can also serve dsh-go; an installed bridge does NOT identify the active client. Preserve the full GenUI items spec and all web capabilities. Use the GenUI native panel for local controls and exact callbacks. Keep the existing [genui-action] payload protocol for panel actions. Explain native limitations only when relevant to the user’s current client.',
     }),'dsh-genui: native guidance')
   })
   ctx.inject(['dshGo','sessions'],native => {
     native.effect(async () => {
       const bridge = native.dshGo
       const unavailable = () => bridge.panel(PANEL,{view:(_scope,caps) => ({type:'callout',tone:'info',text:caps.locale.startsWith('en') ? 'Native panel state could not load. Check the plugin installation; web views and native cards still work.':'原生面板未能载入状态服务，请检查插件安装。网页版和原生卡片仍可使用。'})})
-
       let api: {
         appendPluginRecord(session: Session,type: typeof RECORD,data: StateRecord): unknown
         pluginRecordOf(event: SessionEvent): {type:string;data:unknown} | undefined

@@ -38,6 +38,24 @@ export function createGallerySpec(baseURL) {
       { src: new URL('/tall.svg', origin).href, alt: 'Gallery tall', caption: 'Synthetic portrait, 180 × 300' },
       { src: new URL('/missing.svg', origin).href, alt: 'Gallery missing', caption: 'Deliberate local 404' },
     ] },
+    { type: 'visual', title: 'Seating preview', html: `
+      <style>
+        label { display: grid; grid-template-rows: 20px 32px; line-height: 20px }
+        input { width: 160px; max-width: 100%; height: 32px; margin: 0 }
+        svg { display: block }
+      </style>
+      <label><span>Seat size <output></output></span><input type="range" min="8" max="20" value="8"></label>
+      <svg viewBox="0 0 80 48" width="80" height="0" aria-label="Seat"><circle cx="40" cy="24" r="8"/></svg>
+      <script>
+        const slider = document.querySelector('input')
+        function draw() {
+          document.querySelector('output').value = slider.value
+          document.querySelector('circle').setAttribute('r', slider.value)
+          document.querySelector('svg').setAttribute('height', String(slider.valueAsNumber * 3))
+        }
+        slider.addEventListener('input', draw)
+        draw()
+      </script>` },
   ] }
 }
 
@@ -64,7 +82,6 @@ export function readGalleryCarouselPosition(element) {
   const start = element.getBoundingClientRect().left
   const stops = [...element.children].map(slide => Math.min(maximum,
     Math.max(0, slide.getBoundingClientRect().left - start + left)))
-
   const controls = [...element.parentElement.querySelectorAll('button[aria-controls]')]
     .filter(button => button.getAttribute('aria-controls') === element.id)
   const previousCount = controls.filter(button => /^(上一组卡片|Previous cards)$/u.test(button.getAttribute('aria-label') ?? '')).length
@@ -88,7 +105,6 @@ export async function settleGalleryCarousel(readPosition, predicate, label, time
     if (ready && lastReady && ['left', 'maximum', 'snapDistance', 'previousCount', 'nextCount']
       .every(field => actual[field] === lastReady[field])) return actual
     lastReady = ready ? { ...actual } : null
-
     await new Promise(resolve => setTimeout(resolve, Math.min(50, Math.max(1, deadline - Date.now()))))
   } while (Date.now() < deadline)
   assert.fail(`${label}: scroll/snap and edge DOM did not settle; actual=${JSON.stringify(actual)}; expected=${JSON.stringify(expected)}; matchingReadySamples=${lastReady ? 1 : 0}`)
@@ -178,7 +194,6 @@ export async function checkGalleryBrowser({ page, renderedRoot, artifactsDir,
     const initialInput = await checkInput('before-first-scenario')
     const screenshot = async file => {
       const options = { path: join(artifactsDir, artifact(file)), timeout: remaining() }
-
       await page.screenshot({ ...options, fullPage: false })
       assert.deepEqual(await checkInput(`after-screenshot:${file}`), initialInput)
     }
@@ -189,7 +204,6 @@ export async function checkGalleryBrowser({ page, renderedRoot, artifactsDir,
       button.dataset.clicks = '0'
       button.textContent = 'BG'
       button.setAttribute('aria-label', 'Gallery inert background probe')
-
       button.style.cssText = 'position:fixed;left:2px;top:2px;width:24px;height:24px;padding:0;z-index:2147483646'
       button.addEventListener('click', event => {
         button.dataset.clicks = String(Number(button.dataset.clicks) + 1)
@@ -201,7 +215,6 @@ export async function checkGalleryBrowser({ page, renderedRoot, artifactsDir,
     const track = carousel.getByRole('group', { name: CAROUSEL, exact: true })
     const gallery = renderedRoot.getByRole('region', { name: TITLE, exact: true })
     const dialog = gallery.locator('dialog')
-
     const previous = carousel.getByRole('button', { name: /^(上一组卡片|Previous cards)$/u })
     const next = carousel.getByRole('button', { name: /^(下一组卡片|Next cards)$/u })
     const opener = gallery.getByRole('button', { name: /^(放大 Gallery wide|Enlarge Gallery wide)$/u })
@@ -215,7 +228,6 @@ export async function checkGalleryBrowser({ page, renderedRoot, artifactsDir,
       await image.waitFor({ state: 'visible', timeout: remaining() })
       await poll(() => read(image, img => [img.complete, img.naturalWidth, img.naturalHeight]),
         value => value[0] && value[1] === size[0] && value[2] === size[1], 'Real image load/dimensions')
-
       await bounded(image.evaluate(img => img.decode()), remaining(), 'image decode')
     }
     const states = [
@@ -266,7 +278,6 @@ export async function checkGalleryBrowser({ page, renderedRoot, artifactsDir,
       }
       if (state.interactions) {
         await dismiss()
-
         await track.focus({ timeout: remaining() })
         assert.ok(await active(track), 'Initial keyboard setup focuses the track')
         await key('Home')
@@ -435,6 +446,30 @@ export async function checkGalleryBrowser({ page, renderedRoot, artifactsDir,
     }
     assert.notEqual(report.scenarios[0].theme.background, report.scenarios[3].theme.background, 'Host light/dark surfaces genuinely differ')
     assert.equal(report.scenarios[0].theme.background, report.scenarios[4].theme.background, 'Light theme round trip restores original surface')
+    const shell = renderedRoot.locator('[data-genui-visual] > iframe')
+    const visualHeight = () => read(shell, element => element.style.height)
+    await poll(visualHeight, value => value === '76px', 'The drawing script initialized its 24px seat')
+    report.freeformVisual = { initialHeight: 76, inputs: [] }
+    await dismiss()
+    await read(shell, el => el.scrollIntoView({ behavior: 'instant', block: 'center' }))
+    await screenshot('seating-before.png')
+    const pointAtSlider = async x => {
+      const options = { position: { x, y: 36 }, timeout: remaining() }
+      if (touchContext) await shell.tap(options)
+      else await shell.click(options)
+      report.freeformVisual.inputs.push(await read(shell, (el, point) => {
+        const box = el.getBoundingClientRect()
+        return { x: point.x, y: point.y, frameLeft: box.left, frameTop: box.top,
+          hit: document.elementFromPoint(box.left + point.x, box.top + point.y)?.tagName,
+          focused: document.activeElement === el }
+      }, options.position))
+    }
+    await pointAtSlider(155)
+    await poll(visualHeight, value => value === '112px', 'Seat size 20 expands the SVG to 60px')
+    await pointAtSlider(5)
+    await poll(visualHeight, value => value === '76px', 'Seat size 8 shrinks the visual again')
+    assert.equal(await renderedRoot.locator('[data-genui-visual] input').count(), 0)
+    Object.assign(report.freeformVisual, { enlargedHeight: 112, restoredHeight: 76 })
     report.passed = true
   } catch (error) {
     report.passed = false
@@ -522,7 +557,6 @@ export async function runGalleryBrowserChecks({ page, artifactsDir, dismissCrede
     report.errorDetails ??= galleryErrorDetails(error)
     report.error ??= report.errorDetails.message
   } finally {
-
     try {
       await bounded(page.locator(FIXTURE).evaluateAll(elements => elements.forEach(el => el.remove())), STEP_MS, 'remove gallery fixture')
     } catch (error) { failure ??= error; report.cleanupErrors = [...report.cleanupErrors ?? [], galleryErrorDetails(error)] }

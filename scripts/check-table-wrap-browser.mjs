@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-
 import { execFile } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -15,7 +14,6 @@ let profile
 let server
 try {
   await mkdir(out, { recursive: true })
-
   profile = await mkdtemp(join(tmpdir(), 'genui-table-wrap-chrome-'))
   const candidates = process.env.BROWSER_BIN
     ? [process.env.BROWSER_BIN]
@@ -23,14 +21,13 @@ try {
       'google-chrome',
       'chromium',
       'chromium-browser',
-
       'msedge',
       'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
       'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
     ]
   let browser
   for (const candidate of candidates) {
-    try { await exec(candidate, ['--version']); browser = candidate; break } catch {                                     }
+    try { await exec(candidate, ['--version']); browser = candidate; break } catch {  }
   }
   if (browser === undefined) throw new Error('Install Chrome/Chromium or set BROWSER_BIN to an installed browser executable')
   server = await createServer({
@@ -62,7 +59,6 @@ try {
   await writeFile(join(out, 'browser.log'), stderr)
   const raw = /<pre id="results">([^<]*)<\/pre>/.exec(stdout)?.[1]
   const browserErrors = /<pre id="browser-errors">([\s\S]*?)<\/pre>/.exec(stdout)?.[1]
-
   const decodeBrowserText = value => value
     .replaceAll('&quot;', '"')
     .replaceAll('&#39;', "'")
@@ -81,7 +77,6 @@ try {
   if (results.length !== 9) throw new Error(`Expected 9 browser layout checks, got ${results.length}`)
   const byName = Object.fromEntries(results.map(result => [result.name, result]))
   const failures = []
-
   const check = (condition, message) => { if (!condition) failures.push(message) }
 
   const dataDefault = byName['issue326 data table, default']
@@ -93,7 +88,6 @@ try {
   }
 
   if (dataDefault && dataWrap && proseDefault && proseWrap) {
-
     check(dataDefault.cellWhiteSpace === 'nowrap', `default data table cells must stay nowrap (got ${dataDefault.cellWhiteSpace})`)
     check(dataDefault.tableWidth > dataDefault.wrapWidth, `default data table must size to max-content and exceed the column (table ${dataDefault.tableWidth}px, column ${dataDefault.wrapWidth}px)`)
     check(dataDefault.overflows, 'default data table must scroll horizontally, not clip (#326)')
@@ -117,6 +111,8 @@ try {
     check(result !== undefined && !result.overflows, `${name} must fit its 400px container`)
   }
   check(byName['inline code, wrap']?.codeWhiteSpace === 'pre-wrap', 'wrapped code must preserve spaces while wrapping')
+  check(byName['inline code, wrap']?.codeBackdropFilter === 'none', `wrapped prose inline code must opt out of backdrop-filter (got ${byName['inline code, wrap']?.codeBackdropFilter})`)
+  check(byName['inline code, wrap']?.codeBoxDecorationBreak === 'clone', `wrapped prose inline code must clone box decorations per line fragment (got ${byName['inline code, wrap']?.codeBoxDecorationBreak})`)
   const multiline = byName['explicit newlines, wrap']
   check(multiline?.cellWhiteSpaces.join(',') === 'pre-line,pre-wrap', 'explicit prose and code newlines must keep their whitespace rules')
   check(multiline?.cellText[1] === 'print(1)\n    print(2)', 'copyable code indentation and newlines must survive')

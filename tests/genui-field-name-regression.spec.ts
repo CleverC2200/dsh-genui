@@ -26,6 +26,20 @@ describe('field-name regression corpus (real-session fences)', () => {
   })
 
   it.each([
+    ['mermaid', 'flowchart TD\n A-->B'],
+    ['svg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>'],
+  ])('renders %s when the model puts its source in content or text (issue #466)', (type, code) => {
+    for (const field of ['content', 'text']) {
+      expect(renders(JSON.stringify({ items: [{ type, [field]: code }] }))).toBe(true)
+    }
+    const canonical = processGenuiSpec({ items: [{ type, code, content: 'ignored' }] })
+    expect(canonical.repaired?.items[0]).toMatchObject({ type, code })
+    const invalid = processGenuiSpec({ items: [{ type, content: 42 }] })
+    expect(invalid.errors).toContain(`items[0]: type '${type}' requires code (string)`)
+    expect(isRenderableProcess(invalid)).toBe(false)
+  })
+
+  it.each([
     ['table 用 items 装二维数组且缺 columns', '{"items":[{"type":"table","items":[["检查项","结果"],["/health","200 OK"],["首页未登录","302 → CAS"]]}]}'],
     ['keyvalue 记录写成 {label,value}', '{"items":[{"type":"keyvalue","items":[{"label":"任务卡","value":"7/7"},{"label":"pytest","value":"327 passed"}]}]}'],
     ['file-tree 用 nodes 且记录写成 {label,desc,children}', '{"items":[{"type":"file-tree","nodes":[{"label":"src","desc":"源码","children":[{"label":"main.py"}]},{"label":"README.md"}]}]}'],
@@ -37,7 +51,6 @@ describe('field-name regression corpus (real-session fences)', () => {
 
   it('unwraps a double-encoded fence body (issue #186 case 8)', () => {
     const inner = JSON.stringify({ items: [{ type: 'stat', label: '通过', value: '327' }] })
-
     expect(renders(JSON.stringify(inner))).toBe(true)
     const parsed = parsePartialGenuiSpec(JSON.stringify(inner))
     expect(parsed).not.toBeNull()
@@ -46,7 +59,6 @@ describe('field-name regression corpus (real-session fences)', () => {
 
   it('repairs the issue #186 shapes into canonical trees', () => {
     const processed = processGenuiSpec(JSON.parse('{"items":[{"type":"file-tree","nodes":[{"label":"src","children":[{"label":"main.py"}]}]}]}'))
-
     expect(processed.repaired?.items[0]).toEqual({
       type: 'file-tree',
       items: [{ name: 'src', type: 'dir', children: [{ name: 'main.py' }] }],
@@ -58,7 +70,6 @@ describe('field-name regression corpus (real-session fences)', () => {
   })
 
   it('renders the two real large fences end to end', () => {
-
     const riskInventory = JSON.stringify({
       title: 'MR !7072 代码评审 · 潜在风险清单',
       gap: 14,
@@ -104,7 +115,6 @@ describe('field-name regression corpus (real-session fences)', () => {
   })
 
   it('documents the still-open object-array table case', () => {
-
     expect(renders('{"items":[{"type":"table","data":[{"tool":"a","result":"✅"}]}]}')).toBe(false)
   })
 
@@ -120,7 +130,6 @@ describe('field-name regression corpus (real-session fences)', () => {
     const processed = processGenuiSpec(parsed as unknown)
     expect(processed.errors).toEqual([])
     expect(isRenderableProcess(processed)).toBe(true)
-
     expect(processed.repaired?.items).toEqual([
       { type: 'list', items: ['数据源：a', '格式：b'] },
       { type: 'list', items: [{ title: '先定 R1 口径', desc: '恢复 fetch_one' }] },

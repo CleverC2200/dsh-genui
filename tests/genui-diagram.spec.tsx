@@ -3,6 +3,7 @@ import { t } from '../src/client/i18n/index.ts'
 import { afterEach, describe, expect, it } from 'vitest'
 import { GenuiBlock } from '../src/client/GenuiBlock.tsx'
 import { DiagramNode } from '../src/client/blocks/diagram/index.tsx'
+import { edgeLabelMetrics } from '../src/client/blocks/diagram/geometry.ts'
 import type { GenuiDiagram, GenuiSpec } from '../src/client/spec.ts'
 
 afterEach(cleanup)
@@ -34,6 +35,43 @@ describe('DiagramNode', () => {
     expect(text).toContain('Web')
     expect(text).toContain('Postgres')
     expect(text).toContain('WRITE')
+  })
+
+  it('wraps long grapheme clusters inside hand-sized nodes and keeps the full name selectable', () => {
+    const label = '训练数据👩‍💻质量复核与指标分析'
+    const spec: GenuiDiagram = { type: 'diagram', kind: 'architecture',
+      nodes: [{ id: 'review', label, tag: '数据', sub: '等待教练复核', x: 20, y: 20, w: 80, h: 48 }] }
+    const { container } = render(<DiagramNode node={spec} />)
+    const button = screen.getByRole('button', { name: label })
+    const lines = button.querySelectorAll('tspan')
+    expect(lines).toHaveLength(2)
+    expect(lines[0]?.textContent).toContain('👩‍💻')
+    expect(lines[1]?.textContent).toMatch(/…$/)
+    for (const line of lines) expect(Number(line.getAttribute('textLength'))).toBeLessThanOrEqual(68)
+    const svg = container.querySelector('svg')!
+    expect(Number(svg.getAttribute('width'))).toBe(Number(svg.getAttribute('viewBox')?.split(' ')[2]))
+    expect(svg.style.maxWidth).toBe('100%')
+    fireEvent.click(button)
+    expect(screen.getByText(label)).not.toBeNull()
+  })
+
+  it('uses the shared measured width for a long horizontal edge label', () => {
+    const label = '实时同步到下游并写入归档库里'
+    const spec: GenuiDiagram = {
+      type: 'diagram',
+      kind: 'timeline',
+      nodes: [{ id: 'a', label: '采集端' }, { id: 'b', label: '清洗端' }],
+      edges: [{ from: 'a', to: 'b', label }],
+    }
+    const { container } = render(<DiagramNode node={spec} />)
+    const text = Array.from(container.querySelectorAll('text')).find(item => item.textContent === label)
+    expect(text).not.toBeUndefined()
+    const metrics = edgeLabelMetrics(label)
+    expect(Number(text?.getAttribute('textLength'))).toBeCloseTo(metrics.textWidth)
+    expect(Number(text?.getAttribute('x'))).toBeCloseTo(238)
+    const mask = text?.parentElement?.querySelector('rect')
+    expect(Number(mask?.getAttribute('width'))).toBeCloseTo(metrics.boxWidth)
+    expect(Number(mask?.getAttribute('x'))).toBeCloseTo(238 - metrics.boxWidth / 2)
   })
 
   it('selects nodes with pointer and keyboard input, then shows the node details', () => {
@@ -138,7 +176,6 @@ describe('DiagramNode', () => {
     const path = container.querySelector('path')
     expect(path).not.toBeNull()
     expect(path?.getAttribute('d')).toContain('M ')
-
     const d = path?.getAttribute('d') ?? ''
     expect(d).toMatch(/^M [0-9.]+ [0-9.]+ (H|V|Q)/)
   })
@@ -146,7 +183,6 @@ describe('DiagramNode', () => {
   it('applies semantic treatment: focal node uses the accent stroke', () => {
     const { container } = render(<DiagramNode node={base} />)
     const rects = Array.from(container.querySelectorAll('rect'))
-
     const strokes = rects.map(r => r.getAttribute('stroke')).filter(Boolean)
     expect(strokes.length).toBeGreaterThan(0)
   })
@@ -219,10 +255,8 @@ describe('DiagramNode', () => {
     expect(texts).toContain('FRONTEND')
     expect(texts).toContain('DATA')
     expect(texts).toContain(t('dgm.legend'))
-
     expect(texts).toContain(t('dgm.legend.backend'))
     expect(texts).not.toContain(t('dgm.legend.security'))
-
     expect(container.querySelectorAll('rect').length).toBeGreaterThanOrEqual(8)
   })
 

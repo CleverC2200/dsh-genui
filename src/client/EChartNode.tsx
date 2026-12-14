@@ -3,8 +3,10 @@ import { useEffect, useRef, useState } from 'react'
 import css from './GenuiBlock.module.css'
 import { createChart as lazyCreateChart, type EChartsInstance } from './echarts-lazy.ts'
 import { echartEngineFor } from './echarts-engine.ts'
+import { obj } from './genui-runtime/value-utils.ts'
 import { CHART_COLORS } from './blocks/charts.tsx'
 import type { GenuiEChart } from './spec.ts'
+import { useT } from './i18n/index.ts'
 
 export const SERIES_FALLBACK = [
   '#679efe', '#4ed17e', '#f5b83d', '#f2707a', '#8b7ff0', '#3fc7d4', '#b7c8fe', '#9aa3b2',
@@ -48,7 +50,6 @@ function themeColors(el?: HTMLElement | null): {
     labelTertiary: readToken('--dsw-alias-label-tertiary', '#6b6b6b', el),
     border: readToken('--dsw-alias-border-l1', 'rgba(255,255,255,0.12)', el),
     bgLayer1: readToken('--dsw-alias-bg-layer-1', '#1a1a1e', el),
-
     fontData: readFontSize('--dsl-g-font-data', 12, el),
     fontMeta: readFontSize('--dsl-g-font-meta', 12.5, el),
     fontDisplay: readFontSize('--dsl-g-font-display', 28, el),
@@ -57,12 +58,10 @@ function themeColors(el?: HTMLElement | null): {
 
 export function presetOption(node: GenuiEChart, el?: HTMLElement | null): Record<string, unknown> {
   const t = themeColors(el)
-
   const colors = node.palette !== undefined && node.palette.length > 0
     ? [...node.palette]
     : CHART_COLORS.map((c, i) =>
       readToken(c.replace('var(', '').replace(')', ''), SERIES_FALLBACK[i % SERIES_FALLBACK.length]!, el))
-
   const independentMarks = ['wordCloud', 'pie', 'gauge', 'funnel', 'treemap'].includes(node.preset ?? '')
   const data = (node.data ?? []).filter(d => !independentMarks || typeof d.value === 'number' && Number.isFinite(d.value))
   const series = node.series
@@ -113,7 +112,6 @@ export function presetOption(node: GenuiEChart, el?: HTMLElement | null): Record
       }
     }
     case 'scatter': {
-
       return {
         ...base,
         tooltip: tt({ trigger: 'item' }),
@@ -162,12 +160,10 @@ export function presetOption(node: GenuiEChart, el?: HTMLElement | null): Record
       }
     }
     case 'radar': {
-
       const entries = series ?? [{ label: '', data }]
       const indicators = (entries[0]?.data ?? []).map(d => ({ name: d.label, max: undefined as number | undefined }))
       const completeEntries = entries.flatMap((entry, index) => {
         const values = entry.data.map(d => typeof d.value === 'number' && Number.isFinite(d.value) ? d.value : null)
-
         return values.some(value => value === null) ? [] : [{ entry, index, values: values as number[] }]
       })
       const max = Math.max(...completeEntries.flatMap(({ values }) => values), 1)
@@ -195,7 +191,6 @@ export function presetOption(node: GenuiEChart, el?: HTMLElement | null): Record
       }
     }
     case 'gauge': {
-
       return {
         ...base,
         tooltip: tt({ trigger: 'item' }),
@@ -281,7 +276,6 @@ export function presetOption(node: GenuiEChart, el?: HTMLElement | null): Record
       const names = data.length > 0
         ? data.map(d => d.label)
         : [...new Set(links.flatMap(l => [l.from, l.to]))]
-
       const degree = new Map<string, number>()
       for (const l of links) {
         degree.set(l.from, (degree.get(l.from) ?? 0) + 1)
@@ -304,7 +298,6 @@ export function presetOption(node: GenuiEChart, el?: HTMLElement | null): Record
       }
     }
     case 'heatmap': {
-
       const rows = series ?? [{ label: '', data }]
       const cols = (rows[0]?.data ?? []).map(d => d.label)
       const values = rows.flatMap((row, y) => row.data.flatMap((d, x) =>
@@ -321,7 +314,6 @@ export function presetOption(node: GenuiEChart, el?: HTMLElement | null): Record
       }
     }
     case 'bigline': {
-
       return {
         ...base,
         tooltip: tt({ trigger: 'axis' }),
@@ -345,7 +337,6 @@ export function presetOption(node: GenuiEChart, el?: HTMLElement | null): Record
       }
     }
     default: {
-
       return {
         ...base,
         tooltip: tt({ trigger: 'axis', axisPointer: { type: 'shadow' } }),
@@ -368,25 +359,69 @@ function optItemStyleColor(color: string | undefined, _i: number, _series: unkno
   return color !== undefined ? { itemStyle: { color } } : {}
 }
 
-function fontSizeOption(option: Record<string, unknown>): Record<string, unknown> {
+function presetAppearance(option: Record<string, unknown>, colors: boolean): Record<string, unknown> {
   const result: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(option)) {
-    if (key === 'fontSize' || key === 'sizeRange') {
+    if (key === 'data' || key === 'links') continue
+    if (key === 'fontSize' || key === 'sizeRange' ||
+        (colors && (key === 'color' || key === 'borderColor' || key === 'backgroundColor'))) {
       result[key] = value
     } else if (Array.isArray(value)) {
       const children = value.map(item => item !== null && typeof item === 'object'
-        ? fontSizeOption(item as Record<string, unknown>) : {})
-
+        ? presetAppearance(item as Record<string, unknown>, colors) : {})
       if (children.some(child => Object.keys(child).length > 0)) result[key] = children
     } else if (value !== null && typeof value === 'object') {
-      const child = fontSizeOption(value as Record<string, unknown>)
+      const child = presetAppearance(value as Record<string, unknown>, colors)
       if (Object.keys(child).length > 0) result[key] = child
     }
   }
   return result
 }
 
+function withThemeDefaults(option: Record<string, unknown>, defaults: Record<string, unknown>, patchOnly: boolean): Record<string, unknown> {
+  const result: Record<string, unknown> = patchOnly ? {} : { ...option }
+  for (const [key, fallback] of Object.entries(defaults)) {
+    const current = option[key]
+    if (current === undefined) {
+      result[key] = fallback
+      continue
+    }
+    const nested = obj(fallback)
+    if (!nested) continue
+    const record = obj(current)
+    if (record) result[key] = withThemeDefaults(record, nested, patchOnly)
+    else if (Array.isArray(current)) {
+      result[key] = current.map(item => {
+        const entry = obj(item)
+        return entry ? withThemeDefaults(entry, nested, patchOnly) : item
+      })
+    }
+  }
+  return result
+}
+
+function themeAwareOption(node: GenuiEChart, el: HTMLElement | null, change?: 'font' | 'theme'): Record<string, unknown> {
+  if (node.option === undefined) {
+    const preset = presetOption(node, el)
+    return change ? presetAppearance(preset, change === 'theme') : preset
+  }
+  const t = themeColors(el)
+  const raw = node.option
+  const axis = {
+    axisLabel: { color: t.labelSecondary },
+    axisLine: { lineStyle: { color: t.border } },
+    splitLine: { lineStyle: { color: t.border } },
+  }
+  return withThemeDefaults(raw, {
+    textStyle: { color: t.labelPrimary },
+    ...(raw.xAxis !== undefined ? { xAxis: axis } : {}),
+    ...(raw.yAxis !== undefined ? { yAxis: axis } : {}),
+    ...(raw.legend !== undefined ? { legend: { textStyle: { color: t.labelSecondary } } } : {}),
+  }, change !== undefined)
+}
+
 export function EChartNode({ node }: { node: GenuiEChart }) {
+  const t = useT()
   const ref = useRef<HTMLDivElement | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const instanceRef = useRef<EChartsInstance | null>(null)
@@ -396,7 +431,7 @@ export function EChartNode({ node }: { node: GenuiEChart }) {
     const el = ref.current
     if (el === null) return
 
-    const option = node.option ?? presetOption(node, el)
+    const option = themeAwareOption(node, el)
 
     const engine = echartEngineFor(node) === 'echarts-full' ? 'full' : 'core'
     void lazyCreateChart(el, option, { height: node.height ?? 300 }, engine).then((inst) => {
@@ -415,7 +450,6 @@ export function EChartNode({ node }: { node: GenuiEChart }) {
       instanceRef.current?.dispose()
       instanceRef.current = null
     }
-
   }, [])
 
   useEffect(() => {
@@ -431,25 +465,26 @@ export function EChartNode({ node }: { node: GenuiEChart }) {
 
   useEffect(() => {
     if (status !== 'ready' || instanceRef.current === null) return
-    const option = node.option ?? presetOption(node, ref.current)
-    instanceRef.current.setOption(option, true)
-    if (node.option !== undefined) return
+    instanceRef.current.setOption(themeAwareOption(node, ref.current), true)
+    let lastDark = document.body.hasAttribute('data-ds-dark-theme')
     let contentFontSize = getComputedStyle(document.body).getPropertyValue('--dsh-content-font-size').trim()
     const observer = new MutationObserver(() => {
+      const nextDark = document.body.hasAttribute('data-ds-dark-theme')
       const nextContentFontSize = getComputedStyle(document.body).getPropertyValue('--dsh-content-font-size').trim()
-      if (nextContentFontSize === contentFontSize) return
+      const themeChanged = nextDark !== lastDark
+      if (!themeChanged && (node.option !== undefined || nextContentFontSize === contentFontSize)) return
+      lastDark = nextDark
       contentFontSize = nextContentFontSize
-      if (instanceRef.current !== null) instanceRef.current.setOption(fontSizeOption(presetOption(node, ref.current)))
+      instanceRef.current?.setOption(themeAwareOption(node, ref.current, themeChanged ? 'theme' : 'font'))
     })
-    observer.observe(document.body, { attributes: true, attributeFilter: ['style'] })
+    observer.observe(document.body, { attributes: true, attributeFilter: ['style', 'data-ds-dark-theme'] })
     return () => observer.disconnect()
-
   }, [node, status])
 
   if (status === 'error') {
     return (
       <div className={css.echartFallback} data-genui-echart>
-        <div className={css.echartErr}>ECharts 渲染失败</div>
+        <div className={css.echartErr}>{t('echart.failed')}</div>
         {node.title !== undefined && <div className={css.echartHint}>{renderInline(node.title)}</div>}
       </div>
     )
@@ -465,7 +500,7 @@ export function EChartNode({ node }: { node: GenuiEChart }) {
         role="img"
         aria-label={node.title ?? 'ECharts chart'}
       />
-      {status === 'loading' && <div className={css.echartHint}>加载图表…</div>}
+      {status === 'loading' && <div className={css.echartHint}>{t('echart.loading')}</div>}
     </div>
   )
 }

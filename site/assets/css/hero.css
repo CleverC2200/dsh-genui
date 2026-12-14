@@ -1,0 +1,274 @@
+@keyframes heroRise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+.hero-stagger {
+  animation: heroRise var(--dur-slow) var(--ease-out) both;
+  animation-delay: calc(var(--stagger, 0) * 60ms);
+}
+
+body.is-morphing .hero-stagger {
+  animation: none;
+}
+
+.hero {
+  padding: 34px 0 22px;
+}
+
+.hero__inner {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 20px;
+}
+
+.hero__logo-slot {
+  position: relative;
+  width: 284px;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hero__logo-slot::before {
+  content: '';
+  position: absolute;
+  inset: -22px -64px;
+  border-radius: 999px;
+  background: radial-gradient(closest-side, var(--accent-glow), transparent 72%);
+  opacity: calc(0.8 * (1 - var(--morph-t, 0)));
+  pointer-events: none;
+}
+
+.morph-logo {
+  display: block;
+  width: 284px;
+  height: 64px;
+  transform-origin: center center;
+  will-change: transform;
+}
+
+.morph-logo__svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.morph-logo__svg .logo-brand {
+  fill: var(--accent);
+}
+
+.hero__install-slot {
+  width: min(504px, 100%);
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.morph-install {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 40px;
+  padding: 0 7px 0 15px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(15, 17, 21, 0.04), 0 8px 24px rgba(15, 17, 21, 0.05);
+  transform-origin: center center;
+  will-change: transform, width, height;
+  transition: border-color var(--dur-quick) var(--ease-out), background-color var(--dur-quick) var(--ease-out);
+}
+
+body[data-ds-dark-theme] .morph-install {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 10px 28px rgba(0, 0, 0, 0.34);
+}
+
+.morph-install:hover {
+  border-color: var(--accent-line);
+}
+
+body.is-docked .morph-install {
+  cursor: pointer;
+  padding: 0 4px 0 10px;
+  gap: 6px;
+  box-shadow: none;
+}
+
+.morph-install__prompt {
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 500;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.morph-install__text-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  text-align: left;
+}
+
+.morph-install__full {
+  display: block;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--ink);
+  opacity: calc(1 - var(--morph-t, 0) * 2.35);
+}
+
+.morph-install__compact {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--ink);
+  opacity: calc((var(--morph-t, 0) - 0.44) * 2.2);
+  pointer-events: none;
+}
+
+.compact-md,
+.compact-sm {
+  display: none;
+}
+
+@media (min-width: 900px) and (max-width: 1219px) {
+  .compact-lg {
+    display: none;
+  }
+  .compact-md {
+    display: inline;
+  }
+}
+
+@media (min-width: 720px) and (max-width: 899px) {
+  .hero__logo-slot,
+  .morph-logo {
+    width: 230px;
+    height: 52px;
+  }
+  .compact-lg {
+    display: none;
+  }
+  .compact-sm {
+    display: inline;
+    font-weight: 500;
+  }
+}
+
+body.morph-active .morph-logo,
+body.morph-active .morph-install {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 45;
+  margin: 0;
+}
+
+.morph-install__copy {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--ink-2);
+  transition: background-color var(--dur-quick) var(--ease-out), color var(--dur-quick) var(--ease-out), transform var(--dur-quick) var(--ease-out);
+}
+
+body.is-docked .morph-install__copy {
+  width: 22px;
+  height: 22px;
+  background: transparent;
+}
+
+.morph-install__copy:hover {
+  color: var(--ink);
+  background: var(--bg-hover);
+}
+.morph-install__copy:active {
+  transform: scale(0.92);
+}
+
+.copy-ico {
+  position: absolute;
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out), filter var(--dur-fast) var(--ease-out);
+}
+
+.copy-ico--check {
+  opacity: 0;
+  transform: scale(0.6);
+  filter: blur(2px);
+  color: var(--accent);
+}
+
+.is-copied .copy-ico--copy {
+  opacity: 0;
+  transform: scale(0.6);
+  filter: blur(2px);
+}
+.is-copied .copy-ico--check {
+  opacity: 1;
+  transform: scale(1);
+  filter: blur(0);
+}
+.morph-install__copy.is-copied {
+  background: var(--accent-soft);
+}
+
+@media (max-width: 719px) {
+  .hero {
+    padding: 20px 0 14px;
+  }
+  .hero__inner {
+    gap: 14px;
+  }
+  .hero__logo-slot,
+  .morph-logo {
+    width: 196px;
+    height: 44px;
+  }
+  .hero__install-slot {
+    width: 100%;
+    height: 38px;
+  }
+  .morph-install {
+    height: 38px;
+    padding: 0 6px 0 12px;
+  }
+  .morph-install__full {
+    font-size: 12px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    opacity: 1 !important;
+  }
+  .morph-install__compact {
+    display: none !important;
+  }
+}

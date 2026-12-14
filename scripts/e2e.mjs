@@ -22,7 +22,6 @@ import { runMapAcceptance } from './map-acceptance/run.mjs'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const DSH_ROOT = process.env.DSH_ROOT ?? resolve(process.env.HOME ?? '', '.dsh/source/current')
-
 const DSH_BIN = process.env.DSH_BIN ?? join(DSH_ROOT, 'apps/cli/lib/bin.js')
 if (!resolve(DSH_BIN).startsWith('/')) fail('DSH_BIN 必须是绝对路径')
 if (!existsSync(DSH_BIN)) fail(`DSH_BIN 不存在: ${DSH_BIN}（在 DSH_ROOT 内先 pnpm run build）`)
@@ -36,6 +35,16 @@ const arg = (name) => {
   const index = process.argv.indexOf(name)
   return index === -1 ? undefined : process.argv[index + 1]
 }
+function compatibilitySpec() {
+  return { items: [
+    { type: 'carousel', title: 'Gallery browser cards', items: [
+      { type: 'card', title: 'Compatibility', items: [{ type: 'button', label: 'Choose One', action: 'gallery-choose-one' }] },
+    ] },
+    { type: 'table', columns: ['Result'], rows: [['Exact host replay rendered']] },
+    { type: 'schedule', view: 'week', axis: { start: '09:00', end: '18:00' },
+      rows: [{ group: 'Monday', items: [{ label: 'Compatibility release slot', start: '09:30', end: '11:00' }] }] },
+  ] }
+}
 function findDshWebUrl(output) {
   return output.match(/dsh web: (http:\/\/127\.0\.0\.1:\d+(?:\/\?token=[A-Za-z0-9_-]+)?)/u)?.[1]
 }
@@ -44,6 +53,7 @@ const KEEP = process.argv.includes('--keep')
 const SMOKE = process.argv.includes('--smoke')
 const SIDECHAT = process.argv.includes('--sidechat')
 const MAP = process.argv.includes('--map')
+const COMPAT = process.argv.includes('--compat')
 const INSTALL = arg('--install') ?? 'link'
 const TARBALL = arg('--tarball')
 const TARBALL_SHA = arg('--tarball-sha256')
@@ -55,6 +65,8 @@ const log = (msg) => console.log(`· ${msg}`)
 if (!['link', 'npm', 'tarball'].includes(INSTALL)) fail(`--install 仅允许 link | npm | tarball，收到 "${INSTALL}"`)
 validateSidechatMode({ sidechat: SIDECHAT, smoke: SMOKE, install: INSTALL })
 validateMapMode({ map: MAP, smoke: SMOKE, sidechat: SIDECHAT, install: INSTALL, env: process.env, uid: process.getuid?.() })
+if (COMPAT) assert.ok(SMOKE && !MAP && !SIDECHAT && INSTALL === 'tarball' && publishedHost,
+  '--compat requires --smoke --install tarball and an exact registry host')
 if (INSTALL === 'tarball') {
   if (!TARBALL || !TARBALL_SHA) fail('tarball 模式必须提供 --tarball <绝对路径> 与 --tarball-sha256 <sha256>')
   if (!resolve(TARBALL).startsWith('/')) fail('--tarball 必须是绝对路径')
@@ -91,15 +103,14 @@ let galleryConversation = null
 
 const killWeb = () => {
   if (webChild === null) return
-
-  try { process.kill(-webChild.pid, 'SIGTERM') } catch {                    }
-  try { process.kill(webChild.pid, 'SIGTERM') } catch {                    }
+  try { process.kill(-webChild.pid, 'SIGTERM') } catch {  }
+  try { process.kill(webChild.pid, 'SIGTERM') } catch {  }
   webChild = null
 }
 
 process.on('exit', () => {
   killWeb()
-  if (!KEEP) rmSync(DSH_HOME, { recursive: true, force: true })
+  if (!KEEP) rmSync(DSH_HOME, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
 const cleanup = async () => {
@@ -117,7 +128,7 @@ const cleanup = async () => {
     finally { clearTimeout(timer) }
   }
   killWeb()
-  if (!KEEP) await rm(DSH_HOME, { recursive: true, force: true })
+  if (!KEEP) await rm(DSH_HOME, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })
   else log(`保留临时环境: ${DSH_HOME}（日志: ${webLog}）`)
   if (errors.length) throw new AggregateError(errors, 'Owned smoke resources did not close normally')
 }
@@ -127,18 +138,16 @@ const logTail = async (n = 30) => {
     const content = await (await import('node:fs/promises')).readFile(webLog, 'utf8')
     const lines = content.split('\n').filter(Boolean).slice(-n)
     console.error('── dsh-web.log 尾部 ──')
-    console.error(MAP ? safeMapError(lines.join('\n') || '(空)') : lines.join('\n') || '(空)')
-  } catch {                  }
+    console.error(MAP || COMPAT ? safeMapError(lines.join('\n') || '(空)') : lines.join('\n') || '(空)')
+  } catch {  }
 }
 
 try {
-
   if (SMOKE) {
     await mkdir(smokeCwd, { recursive: true })
     await mkdir(env.HOME, { recursive: true })
   }
   const installCwd = SMOKE ? smokeCwd : undefined
-
   if (INSTALL === 'npm') {
     log('安装插件（npm 公开包）...')
     const r = spawnSync(DSH_BIN, ['plugin', '--profile', 'web', 'add', '@changfenhuang/dsh-genui'], { env, cwd: installCwd, stdio: 'inherit' })
@@ -156,9 +165,10 @@ try {
   if (MAP) {
     galleryConversation = await prepareMapConversation({ dshRoot: DSH_ROOT, dshHome: DSH_HOME, spec: createMapSpec(), publishedHost })
   } else if (SMOKE) {
-    galleryAssets = await startGalleryImageServer()
+    if (!COMPAT) galleryAssets = await startGalleryImageServer()
     galleryConversation = await prepareGalleryConversation({
-      dshRoot: DSH_ROOT, dshHome: DSH_HOME, spec: createGallerySpec(galleryAssets.origin), publishedHost,
+      dshRoot: DSH_ROOT, dshHome: DSH_HOME, compatibility: COMPAT, publishedHost,
+      spec: COMPAT ? compatibilitySpec() : createGallerySpec(galleryAssets.origin),
     })
     if (galleryConversation === null) {
       await galleryAssets.close()
@@ -189,7 +199,6 @@ try {
 
   log(`启动 dsh web (port ${PORT}, DSH_HOME=${DSH_HOME})...`)
   const logStream = createWriteStream(webLog, { flags: 'a' })
-
   webChild = spawn(DSH_BIN, ['web', ...(galleryConversation?.webArgs ?? []), '--no-open', '--port', String(PORT)], {
     env, cwd: SMOKE ? galleryConversation?.cwd ?? smokeCwd : undefined,
     detached: true, stdio: ['ignore', 'pipe', 'pipe'],
@@ -257,7 +266,6 @@ try {
   }
 
   if (SMOKE) {
-
     const createDismissCredentialsOverlay = activePage => async () => {
       const later = activePage.getByRole('button', { name: '稍后配置', exact: true })
       if (await later.count() > 0) {
@@ -271,8 +279,8 @@ try {
       }
     }
     const dismissCredentialsOverlay = createDismissCredentialsOverlay(page)
-
-    await page.getByRole('button', { name: '继续', exact: true }).click()
+    const continueButton = page.getByRole('button', { name: '继续', exact: true })
+    if (!COMPAT || await continueButton.isVisible()) await continueButton.click()
     await page.waitForTimeout(500)
     await dismissCredentialsOverlay()
     if (MAP) {
@@ -282,10 +290,23 @@ try {
       console.log('PASS Map browser acceptance (sandboxed software GPU; synthetic local replay only)')
       process.exit(0)
     }
+    if (COMPAT) {
+      const root = await galleryConversation.openConversation({ page, dismissCredentialsOverlay })
+      await root.getByRole('cell', { name: 'Exact host replay rendered', exact: true }).waitFor({ state: 'visible', timeout: 15000 })
+      await root.getByText('Compatibility release slot', { exact: true }).waitFor({ state: 'visible', timeout: 15000 })
+      await galleryConversation.verifyChoose({ page, renderedRoot: root, dismissCredentialsOverlay })
+      assert.deepEqual(pageErrors, [], 'Compatibility conversation must not emit page errors')
+      await cleanup()
+      console.log(`PASS ${publishedHost.hostVersion}: installed tarball, real assistant table and schedule, exactly one action round-trip`)
+      process.exit(0)
+    }
     await runGalleryFixedContexts({ browser, page, readyUrl, artifactsDir, galleryConversation, galleryAssets,
       createDismissCredentialsOverlay, log })
     await galleryConversation?.verifyComputed({ page, browser, artifactsDir })
-
+    const { runFenceContentBrowserChecks } = await import('./fence-content-browser-checks.mjs')
+    await runFenceContentBrowserChecks({ page, artifactsDir })
+    const { runExternalFenceBrowserChecks } = await import('./external-fence-browser-checks.mjs')
+    await runExternalFenceBrowserChecks({ page, artifactsDir })
     for (const { width, shares, split } of [
       { width: 700, shares: [50, 50], split: true },
       { width: 700, shares: [40, 60], split: true },
@@ -331,7 +352,6 @@ try {
             assert.ok(Math.abs(geometry.columns[index] - expected) < 1, `百分比列应按 ${shares.join('/')} 分配可用宽度：${JSON.stringify(geometry)}`)
           }
         } else {
-
           for (const column of geometry.columns) {
             assert.ok(Math.abs(column - width) < 1, `窄容器应让每列独占一行：${JSON.stringify({ width, shares, geometry })}`)
           }
@@ -339,7 +359,6 @@ try {
         await fixture.evaluate(element => element.remove())
     }
     log('百分比列：宽容器按份额分配，窄容器（≤560px）每列独占一行且无横向溢出')
-
     await page.evaluate(() => {
       const fixture = document.createElement('div')
       fixture.setAttribute('data-primitives-smoke', '')
@@ -407,7 +426,6 @@ try {
     assert.equal(colors.width, '70%')
     log(`排序、颜色、悬停和节点重新插入验证通过：${JSON.stringify({ position, colors })}`)
     if (pageErrors.length > 0) throw new Error(`组件渲染异常: ${pageErrors.join(' | ')}`)
-
     await page.emulateMedia({ colorScheme: 'light' })
     await page.evaluate(() => {
       const fixture = document.createElement('div')
@@ -437,7 +455,6 @@ try {
         const svg = element.querySelector('svg')
         const text = [...svg.querySelectorAll('text')].find(t => t.textContent === '服务')
         const probe = document.createElement('span')
-
         probe.style.backgroundColor = 'var(--dsl-g-surface)'
         probe.style.color = 'var(--dsw-alias-label-primary)'
         element.append(probe)
@@ -529,16 +546,13 @@ try {
         fixture.appendChild(host)
         document.body.prepend(fixture)
       }
-
       fence('data-genui-172-stat', { title: '进度快照', gap: 12, items: [
         { type: 'stat', items: [{ label: '质量门进度', value: '1/5 施工中' }, { label: '阻塞项', value: '0' }] },
         { type: 'callout', tone: 'info', title: '进度说明', content: '内容' },
       ] })
-
       fence('data-genui-172-steps', { type: 'steps', title: '修复策略', items: [
         { title: '第一层', desc: 'a' }, { title: '第二层', desc: 'b' }, { title: '第三层', desc: 'c' },
       ] })
-
       fence('data-genui-172-bad', { items: [{ type: 'stat' }] })
     })
     const statRow = page.locator('[data-genui-172-stat] [data-genui]')
@@ -554,7 +568,6 @@ try {
     for (const fragment of ['修复策略', '第一层', '第二层', '第三层']) {
       assert.ok(stepsText.includes(fragment), `#172 B：渲染结果缺少 ${fragment}`)
     }
-
     for (const marker of ['data-genui-172-stat', 'data-genui-172-steps']) {
       const hidden = await page.locator(`[${marker}] > .md-code-block`).evaluate(block =>
         block.style.display === 'none' && block.hasAttribute('data-genui-rendered'))
@@ -564,7 +577,6 @@ try {
     const badKept = await page.locator('[data-genui-172-bad] > .md-code-block').evaluate(block =>
       getComputedStyle(block).display !== 'none' && block.textContent.includes('"stat"'))
     assert.ok(badKept, '#172 对照组：非法围栏应保留原始代码块')
-
     const badAlert = page.locator('[data-genui-172-bad] .genui-dom-fence-diagnostic [role="alert"]')
     await badAlert.waitFor({ state: 'visible' })
     const badAlertText = await badAlert.textContent()
@@ -646,7 +658,6 @@ try {
   log('prompt 已发送，等待模型输出 dsh-ui fence...')
 
   const genuiCount = () => page.evaluate(() => document.querySelectorAll('[data-genui]').length)
-
   const lastStepKey = () => page.evaluate(() => {
     const nodes = document.querySelectorAll('[data-chat-flow-kind="assistant-step"]')
     return nodes.length ? nodes[nodes.length - 1].getAttribute('data-chat-flow-key') : null
@@ -723,7 +734,7 @@ try {
     await writeFile(join(out, 'map-runner-error.json'), JSON.stringify({ passed: false, error: safeMapError(e),
       browserStarted: browser !== null, sandboxRequested: true, revision: process.env.GITHUB_SHA ?? null }, null, 2) + '\n')
   }
-  console.error('✗ e2e 异常:', MAP ? safeMapError(e) : e)
+  console.error('✗ e2e 异常:', MAP || COMPAT ? safeMapError(e) : e)
   await logTail()
   try { await cleanup() } catch (error) {
     if (!MAP) throw error

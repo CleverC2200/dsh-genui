@@ -1,6 +1,6 @@
 # 独立维护版本
 
-本仓库为 [CleverC2200/dsh-genui](https://github.com/CleverC2200/dsh-genui)，保留 [omdsh-dev 上游基线](https://github.com/omdsh-dev/dsh-genui/tree/92209256d3c27f99a7b363823f4d654679e97204)、MIT 许可和贡献署名。插件本体与公司兼容检查在本仓维护，GEA 仅完成固定产物的宿主装配。
+本仓库为 [CleverC2200/dsh-genui](https://github.com/CleverC2200/dsh-genui)，保留 [omdsh-dev 上游基线](https://github.com/omdsh-dev/dsh-genui/tree/e494552e2f2aae12d6eb9e202a00dc6213b95f5d)、MIT 许可和贡献署名。插件本体与公司兼容检查在本仓维护，GEA 仅完成固定产物的宿主装配。
 
 公司版本从本仓 [GitHub Release](https://github.com/CleverC2200/dsh-genui/releases) 获取，维护与验证见 [公司 DSH 适配](docs/company-dsh.md)。以下公共 npm、徽章和安装迁移说明属于上游版本，不代表公司 company 产物。
 
@@ -16,7 +16,7 @@
 </p>
 
 [![npm version](https://img.shields.io/npm/v/@changfenhuang/dsh-genui.svg?style=flat-square&color=3B82F6)](https://www.npmjs.com/package/@changfenhuang/dsh-genui)
-[![DSH Compatibility](https://img.shields.io/badge/DSH-^0.2.0--rc.1%20||%20^0.2.1--rc.1%20||%20^0.2.2--alpha.2-10B981?style=flat-square)](https://github.com/omdsh-dev/dsh-genui)
+[![DSH Compatibility](https://img.shields.io/badge/DSH-Web%20compatibility-10B981?style=flat-square)](.github/workflows/compatibility.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-amber.svg?style=flat-square)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Ready-blue?style=flat-square&logo=typescript)](https://www.typescriptlang.org/)
 [![Topic: dsh-plugin](https://img.shields.io/badge/ecosystem-dsh--plugin-purple?style=flat-square)](https://github.com/topics/dsh-plugin)
@@ -37,7 +37,10 @@
 
 ---
 
-`dsh-genui` 将大模型的文本回答无缝升级为**安全、可交互的原生 DSH 界面**。
+GenUI 将大模型的文本回答无缝升级为**安全、可交互的原生 DSH 界面**。
+
+> [!IMPORTANT]
+> 安装 GenUI 时请使用完整 npm 包名 **`@changfenhuang/dsh-genui`**。安装步骤见[快速开始](#-快速开始)。
 
 例如当你询问「这个月订单表现如何？」，模型给出的回答不再只是一串文字，而是边打字边在正文中展开一张**可排序的数据面板**、一段**内嵌音视频**、一个**可拖拽调参的函数图像**、一组**即时判卷的测验**，或是一个**常驻的会话工作区**——文本与 UI 和谐共存，浑然一体。
 
@@ -86,7 +89,7 @@ https://github.com/user-attachments/assets/f5db33ec-7471-4d4a-a85b-79c9962ab4ef
 ### 1. 环境准备
 
 安装前请确认满足以下条件：
-- **DSH 版本**：`^0.2.0-rc.1 || ^0.2.1-rc.1 || ^0.2.2-alpha.2`。安装包浏览器验收覆盖 `0.2.0-rc.1`、`0.2.1-rc.3` 与 npm 精确安装的 `0.2.2-rc.1`（上游固定验收输入）和 `0.2.2-alpha.2`；`0.2.1-rc.4` 与 `0.2.1-rc.5` 继续单独执行公开接口、完整单元测试与构建检查。当前 RC 与 alpha 宿主要求 **Node.js >=24.9.0**，图片集合、计算字段和地图使用官方本地回放验收；第三方侧栏接入在 rc.3 上验收。
+- **DSH 兼容性**：安装包在真实 Web 回放会话中验证从 `0.2.0-rc.1` 到 `0.2.3-alpha.4` 的 22 个 npm 精确版本。**唯一例外：不支持原版 `0.2.3-alpha.1`**，该版本在加载插件前就[启动失败](https://github.com/deepseek-ai/deepseek-harness/discussions/14062)，请升级到 `0.2.3-alpha.2` 或更新版本。Web 矩阵使用 Node.js 24.22.3，不代表原生 Desktop 已验收。
 - **pnpm 处于 PATH 中**：`dsh plugin` 底层依赖 pnpm。如尚未安装，请执行 `corepack enable` 或 `npm i -g pnpm`，之后**重新打开终端**，确认 `pnpm -v` 可正常输出。
 
 ### 2. 一键安装与激活
@@ -115,12 +118,10 @@ dsh plugin --profile web add @changfenhuang/dsh-genui
 
 > [!WARNING]
 > ### ⚠️ 安装避坑指南
-> 
-> 1. **认准包名 Scope（极为关键）**：
->    必须安装 **`@changfenhuang/dsh-genui`**。npm 上存在一个同名但无 Scope 的 `dsh-genui`（由其他维护者基于 Vue/OpenTiny 开发，与本插件完全不兼容），如不慎安装会被 DSH 宿主因 peer 依赖冲突拒绝。
-> 2. **切勿使用 `link:` 安装刚 git clone 的目录**：
+>
+> 1. **切勿使用 `link:` 安装刚 git clone 的目录**：
 >    纯 `link:` 不会自动安装 Mermaid、Three.js、React 等对等依赖，导致前端渲染报错。日常使用请走 npm 安装；仅本地源码开发时才使用 link（见[开发者指南](#-开发者指南)）。
-> 3. **从旧包名 `@omdsh-dev` 迁移**：
+> 2. **从旧包名 `@omdsh-dev` 迁移**：
 >    若在 v0.9.2 之前使用过 GitHub 源或旧组织名安装，请执行：
 >    ```sh
 >    dsh plugin --profile web remove @omdsh-dev/dsh-genui
@@ -148,6 +149,8 @@ dsh-genui 核心能力矩阵
 - **零破坏降级**：若未安装或禁用插件，`dsh-ui` 围栏将退回为优雅的 Markdown 代码块，绝不破坏会话内容。
 
 ### 2. 🎨 30+ 丰富组件生态 (Components Matrix)
+- **自由展示区（`visual`）**。模型可以在回复里排一张票、预览界面、画示意图，或做一个能直接操作的小工具。每块接收一段自包含的 HTML，可以内嵌 CSS、SVG 和 JavaScript。
+  - 组件选集里的「印间」海报编辑器支持修改标题、切换配色和图案、调整线条密度，以及在编辑和预览之间切换。[组件选集](https://omdsh-dev.github.io/dsh-genui/anthology.html) · [原型源码](src/client/examples/poster-studio.ts)
 - **展示与排版**：包含指标卡（`stat`，支持 Hero 超大字号与微趋势线 Sparkline）、表格（`table`）、时间线（`timeline`）、代码对比（`diff`）、步骤条（`steps`）、文件树（`file-tree`，支持点击展开折叠）、提示卡（`callout`）、徽章（`badge`）等。
 - **内容字号**：卡片字号会随宿主「设置 → 外观 → 内容字号」增大；宿主设置为 17px 或更小时保留各组件原有字号。独立导出的 HTML 保留原有字号。
 - **高级表格**：
@@ -161,7 +164,7 @@ dsh-genui 核心能力矩阵
 - **数学函数绘图 (`plot`)**：
   - 支持多曲线绘制（line / area / scatter），公式支持三角函数、对数、幂运算等；
   - **动态参数滑块**：拖动滑块前端毫秒级重绘，锁定 Y 轴，支持自动动画循环演示。
-- **Mermaid & 3D 场景**：支持流程图、序列图及轻量 3D 模型渲染，引擎按需异步加载。
+- **Mermaid & 3D 场景**：支持流程图、序列图及轻量 3D 模型渲染，引擎按需异步加载。渲染完成的 Mermaid 图可点击打开原生对话框查看大图：滚轮缩放、拖拽平移、工具栏放大/缩小/重置，Esc、关闭按钮或点遮罩退出并把焦点放回图表。
 - **原生多媒体**：支持浏览器可直达的音频（`audio`）与视频（`video`）嵌入播放，包含封面图、比例自适应及播放控制。
 - **数学公式集成**：基于 KaTeX，支持行内公式 `$...$`、块级公式 `$$...$$`，支持矩阵与多行推导。
 
@@ -184,7 +187,7 @@ dsh-genui 核心能力矩阵
   - **探索成就**：内置 12 项探索趣味成就，本地计数记录使用足迹。
 
 ### 6. 🛡️ 安全沙箱与容错自愈 (Safety & Self-Healing)
-- **严格安全防线**：所有组件严格受白名单结构约束，杜绝一切外部代码注入与 `eval` 执行；**严禁索取与收集密码、API Key 等任何敏感凭据**，密码类输入强制打码且绝不持久化。
+- GenUI 会校验组件字段。`visual` 的内容和脚本在与聊天页面隔离的浏览器沙箱中运行。GenUI 禁止索取密码、API Key 等敏感凭据，原生密码输入框始终打码且不持久化。
 - **同回合轮内自修 (Fence Steer Repair)**：若模型生成的 `dsh-ui` 围栏存在格式缺陷，插件自动捕获错误并在**同一回合内**将精确节点诊断反馈给模型，触发自主纠正与重发（可配置 `fenceFeedback: false` 关闭）。
 - **节点级自愈降级**：单个语法异常节点被静默舍弃，同级其他正常组件继续完好渲染，绝不因个别节点错误拖垮整屏界面；Mermaid 常见语法缺陷自动修复重试。
 
@@ -270,7 +273,7 @@ sequenceDiagram
 
 ### 成果导出能力
 对渲染完成的 GenUI 内容，支持点击菜单导出为：
-- **独立 `.html`**：内嵌渲染核心、样式、KaTeX 字体及所用图表引擎，脱离 DSH 也能在任意浏览器中离线打开与交互。
+- **独立 `.html`**：内嵌渲染核心、样式、KaTeX 字体、所用图表引擎，以及导出时能读到的同源图片，脱离 DSH 也能在任意浏览器中离线打开与交互。
 - **`.genui.json`**：完整保存规范化后的 Spec 结构与持久化交互状态。
 
 ---
@@ -296,14 +299,19 @@ pnpm run test            # 运行 Vitest 测试套件
 pnpm run check:host-api dsh-v0.2.1-rc.3  # 检查保留的 rc.3 宿主公开接口
 pnpm run check:host-api dsh-v0.2.1-rc.4  # 检查此前的 rc.4 公开接口
 pnpm run check:host-api dsh-v0.2.1-rc.5  # 检查此前的 rc.5 接口、完整测试与构建
-pnpm run check:host-api dsh-v0.2.2-rc.1  # 检查当前 npm latest / next 接口、完整测试与构建
+pnpm run check:host-api dsh-v0.2.2-rc.1  # 检查较早的 0.2.2 RC 接口、完整测试与构建
+pnpm run check:host-api dsh-v0.2.2-rc.5  # 检查当前 RC 接口、完整测试与构建
 pnpm run check:host-api dsh-v0.2.2-alpha.2  # 检查受支持的 npm alpha 接口、完整测试与构建
 node scripts/verify-pack.mjs --keep  # 生成并打包校验 tarball
 ```
 
+Windows CI 校验检出后的 `SKILL.md` 文档头和示例，并执行 `npm pack --json`。Linux CI 运行完整测试套件，包括 DOM 和 `install.sh` 测试。
+
 ### 端到端 E2E 验证
 
-CI 与发布任务通过 `node scripts/prepare-published-host.mjs 0.2.2-alpha.2` 从 npm 安装精确版本，在独立 web profile 中验收插件安装包。此通道使用 `DSH_HOST_LAYOUT=registry`、`DSH_HOST_VERSION=0.2.2-alpha.2` 和脚本返回的 `DSH_ROOT`、`DSH_BIN`；源码宿主通道继续固定到对应官方标签。同一 registry 通道也安装 `0.2.2-rc.1`，对应设置 `DSH_HOST_VERSION=0.2.2-rc.1`。npm 宿主验收将 Cordis 基础框架依赖固定到对应宿主发布清单所列版本，避免后续依赖解析改变测试宿主。当前 RC 与 alpha 的接口、图片集合与计算字段、Linux 地图检查全部通过后才发布 npm。动作使用官方本地回放；Android 真机及原 Windows Desktop 环境仍需单独验收。
+CI 与发布任务通过 `scripts/prepare-published-host.mjs` 从 npm 安装精确的 `0.2.2-rc.5` 和 `0.2.2-alpha.2`，在独立 Web 配置中验收插件安装包。设置 `DSH_HOST_LAYOUT=registry` 和精确的 `DSH_HOST_VERSION`，并使用脚本返回的 `DSH_ROOT`、`DSH_BIN`。脚本根据宿主发布清单固定 Cordis 依赖版本。图片集合、计算字段和 Linux 地图验收使用官方本地回放。源码宿主继续固定到官方标签，第三方侧栏接入在 `0.2.1-rc.3` 上验收。
+
+CI 用正式打包后的插件在 `0.2.3-alpha.3` 与 `0.2.3-alpha.4` 上验收提示词组装和真实 Web 会话，使用 Node.js `24.22.3`。[精确版本矩阵](scripts/compat-host-versions.json) 对从 0.2.0-rc.1 到 0.2.3-alpha.4 的 23 个 npm 已发布版本逐个安装同一份包、验证真实 Web 会话里的表格与时间表，并确认一次按钮动作只回传一次。整个矩阵和既有深度检查通过后，发版流程发布的就是这份包。Web 验收不等同于原生 Desktop 或移动设备实机验收。
 
 - **视觉回归 E2E（无需模型 API Key）**：
   ```sh
@@ -326,7 +334,24 @@ CI 与发布任务通过 `node scripts/prepare-published-host.mjs 0.2.2-alpha.2`
   config:
     renderUiTool: false   # 关闭额外注入的 render_ui 工具调用，仅保留正文 dsh-ui 围栏与 panel
     fenceFeedback: false  # 关闭模型生成失败时的同回合自动 steer 纠错
+    fenceSection: full    # 可选 full（默认）、minimal 或 false
 ```
+
+`fenceSection` 同时控制围栏提示的详略与使用倾向：
+
+| 档位 | 行为 |
+| --- | --- |
+| `full`（默认） | 提供语法和基本规则，主动用组件呈现共同维度的比较、数值趋势、流程依赖和用户交互，无需用户每次提醒。 |
+| `minimal` | 只保留围栏示例和加载 GenUI Skill 的要求，使用倾向由用户指令决定。 |
+| `false` | 不注册 `genui:fence` 提示段。 |
+
+规则强度按 [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) 区分：合法 JSON、当前字段规范及用户明确的语言与呈现要求属于 MUST；`full` 对比较、趋势、流程依赖和交互使用合适 UI 属于 SHOULD，可因场景合理取舍；card 容器属于 MAY。`full` 不按要点条数或回答长度触发，没有组件数量配额；普通解释和短清单默认正文。档位调整提示倾向，不保证固定触发率。
+
+正文内联内容用围栏，工具结果区域的独立 UI 用 `render_ui`，持续更新的会话面板用 `panel:true`。围栏和工具都支持交互状态保存，按呈现位置选择。`card` 是可选容器，不默认套卡片不等于不用 GenUI。
+
+Skill 是否可用按当前 Agent 的工具视图判断，支持预设提供的工具，不要求存在全局 `skill`。可见工具必须符合 Skill 加载接口，且 `genui` 允许模型调用。技能已包含当前字段时，不再注入组件参考；旧技能只在 `genui:reference` 中补充缺失或变化的字段说明，追加用户偏好不会触发整份参考。用户技能文件保持原样，当前系统字段优先于加载到的旧字段。
+
+没有兼容的加载工具或允许模型调用的 GenUI 技能时，围栏指导开启或 `render_ui` 可用时，提供精简字段速查。`fenceSection: false` 关闭围栏指导；围栏指导和 `render_ui` 都关闭时，不注入参考。这些设置不禁用围栏渲染或 Panel。dsh-go 的 `genui:native` 提示段及工具定义独立计算提示与 Token 消耗。实际生成 UI 时加载完整技能仍会消耗上下文；此次移除的是无条件重复注入，并非让技能加载免费。
 
 ---
 
@@ -376,7 +401,7 @@ dsh plugin --profile web add @changfenhuang/dsh-genui
 <details>
 <summary><strong>Q: 渲染 dsh-ui 时界面出现白屏？</strong></summary>
 
-当前版本要求 DSH `^0.2.0-rc.1 || ^0.2.1-rc.1 || ^0.2.2-alpha.2`。如运行在较老版本的 DSH 上可能存在 React 上下文兼容问题，请升级 DSH 宿主。
+当前版本要求 DSH `^0.2.0-rc.1 <0.2.3-alpha.1 || ^0.2.1-alpha.1 <0.2.3-alpha.1 || ^0.2.2-alpha.2 <0.2.3-alpha.1 || ^0.2.3-alpha.2`。如运行在较老版本的 DSH 上可能存在 React 上下文兼容问题，请升级 DSH 宿主。
 </details>
 
 ---

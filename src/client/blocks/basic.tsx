@@ -1,3 +1,4 @@
+import { genuiMediaSrc } from '../media-overrides.ts'
 import { renderInline } from '../inline.ts'
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import css from '../GenuiBlock.module.css'
@@ -18,7 +19,6 @@ const AVATAR_COLORS = [
 export function avatarColor(name: string): string {
   let h = 0
   for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0
-
   return AVATAR_COLORS[h % AVATAR_COLORS.length]!
 }
 
@@ -52,8 +52,7 @@ export function ClickFeedbackButton({ className, disabled, onClick, children }: 
         {children}
         {sent && <span className={css.btnSent} aria-hidden>{t('block.triggered')}</span>}
       </button>
-      {
-                                                                   }
+      { }
       <span className={css.visuallyHidden} role="status">{sent ? t('block.triggeredPlain') : ''}</span>
     </>
   )
@@ -91,7 +90,7 @@ export const VideoNode = memo(function VideoNode({ node }: { node: GenuiVideo })
         : <video
             className={`${css.mediaPlayer} ${css.videoPlayer}`}
             src={node.src}
-            poster={node.poster}
+            poster={node.poster === undefined ? undefined : genuiMediaSrc(node.poster)}
             aria-label={node.alt ?? t('block.video')}
             controls
             preload="metadata"

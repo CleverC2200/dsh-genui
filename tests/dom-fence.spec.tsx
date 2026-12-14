@@ -147,6 +147,123 @@ describe('installDomFenceRenderer', () => {
     } finally { dispose() }
   })
 
+  it('observes the outermost transcript root and ignores unrelated page mutations', async () => {
+    const transcript = document.createElement('div')
+    transcript.setAttribute('data-chat-flow', '')
+    const firstGroup = document.createElement('div')
+    firstGroup.setAttribute('data-chat-flow', '')
+    const secondGroup = document.createElement('div')
+    secondGroup.setAttribute('data-chat-flow', '')
+    const firstRow = assistantRow('outer-root-first')
+    const firstBlock = stockCodeBlock(VALID_SPEC, 'dsh-ui')
+    firstRow.append(firstBlock)
+    firstGroup.append(firstRow)
+    const secondRow = assistantRow('outer-root-second')
+    secondGroup.append(secondRow)
+    transcript.append(firstGroup, secondGroup)
+    const independentTranscript = document.createElement('div')
+    independentTranscript.setAttribute('data-chat-flow', '')
+    const independentRow = assistantRow('independent-transcript-root')
+    independentTranscript.append(independentRow)
+    const unrelated = document.createElement('div')
+    document.body.append(transcript, independentTranscript, unrelated)
+
+    const dispose = installDomFenceRenderer(makeModernCtx('outer-root-session'), () => {})
+    try {
+      expect(await waitFor(() => firstRow.querySelector('.genui-dom-fence')?.textContent?.includes('你好，世界') === true)).toBe(true)
+      await tick(80)
+      const frames = vi.spyOn(window, 'requestAnimationFrame')
+      unrelated.textContent = 'toast updated'
+      await tick(80)
+      expect(frames).not.toHaveBeenCalled()
+
+      const secondBlock = stockCodeBlock(VALID_SPEC, 'dsh-ui')
+      secondRow.append(secondBlock)
+      expect(await waitFor(() => secondRow.querySelector('.genui-dom-fence')?.textContent?.includes('你好，世界') === true)).toBe(true)
+
+      const independentBlock = stockCodeBlock(VALID_SPEC.replace('你好，世界', '独立根节点'), 'dsh-ui')
+      independentRow.append(independentBlock)
+      expect(await waitFor(() => independentRow.querySelector('.genui-dom-fence')?.textContent?.includes('独立根节点') === true)).toBe(true)
+      expect(frames).toHaveBeenCalled()
+    } finally { dispose() }
+  })
+
+  it('rebinds the observer and discovers fences when the transcript root is replaced', async () => {
+    const firstRoot = document.createElement('div')
+    firstRoot.setAttribute('data-chat-flow', '')
+    const firstRow = assistantRow('replaced-root-first')
+    const firstBlock = stockCodeBlock(VALID_SPEC, 'dsh-ui')
+    firstRow.append(firstBlock)
+    firstRoot.append(firstRow)
+    document.body.append(firstRoot)
+
+    const dispose = installDomFenceRenderer(makeModernCtx('replaced-root-session'), () => {})
+    try {
+      expect(await waitFor(() => firstRow.querySelector('.genui-dom-fence')?.textContent?.includes('你好，世界') === true)).toBe(true)
+
+      const nextRoot = document.createElement('div')
+      nextRoot.setAttribute('data-chat-flow', '')
+      const nextRow = assistantRow('replaced-root-second')
+      const nextBlock = stockCodeBlock(VALID_SPEC.replace('你好，世界', '新会话围栏'), 'dsh-ui')
+      nextRow.append(nextBlock)
+      nextRoot.append(nextRow)
+      firstRoot.replaceWith(nextRoot)
+
+      expect(await waitFor(() => nextRow.querySelector('.genui-dom-fence')?.textContent?.includes('新会话围栏') === true)).toBe(true)
+      expect(await waitFor(() => firstBlock.style.display === '' && !firstBlock.hasAttribute('data-genui-rendered'))).toBe(true)
+    } finally { dispose() }
+  })
+
+  it('discovers standalone sidebar assistant rows while a main transcript root exists', async () => {
+    const transcript = document.createElement('div')
+    transcript.setAttribute('data-chat-flow', '')
+    const sidebar = document.createElement('div')
+    sidebar.setAttribute('data-sidebar-chat', '')
+    document.body.append(transcript, sidebar)
+
+    const dispose = installDomFenceRenderer(makeModernCtx('sidebar-root-session'), () => {})
+    try {
+      const row = assistantRow('sidebar-outside-transcript')
+      row.append(stockCodeBlock(VALID_SPEC, 'dsh-ui'))
+      sidebar.append(row)
+      expect(await waitFor(() => row.querySelector('.genui-dom-fence')?.textContent?.includes('你好，世界') === true)).toBe(true)
+    } finally { dispose() }
+  })
+
+  it('discovers a fence outside every transcript root while a root is observed', async () => {
+    const transcript = document.createElement('div')
+    transcript.setAttribute('data-chat-flow', '')
+    const row = assistantRow('outside-root-existing')
+    row.append(stockCodeBlock(VALID_SPEC, 'dsh-ui'))
+    transcript.append(row)
+    document.body.append(transcript)
+
+    const dispose = installDomFenceRenderer(makeModernCtx('outside-root-session'), () => {})
+    try {
+      expect(await waitFor(() => row.querySelector('.genui-dom-fence')?.textContent?.includes('你好，世界') === true)).toBe(true)
+      const queries = vi.spyOn(document, 'querySelectorAll')
+      const chrome = document.createElement('div')
+      const unrelated = document.createElement('section')
+      unrelated.className = 'outside-root-unrelated'
+      unrelated.append(...Array.from({ length: 24 }, (_, index) => {
+        const cell = document.createElement('div')
+        cell.textContent = `page chrome ${index}`
+        return cell
+      }))
+      chrome.append(unrelated)
+      document.body.append(chrome)
+      await tick(80)
+      expect(queries.mock.calls).toEqual([])
+      queries.mockRestore()
+
+      const fixture = document.createElement('div')
+      fixture.setAttribute('data-external-fixture', '')
+      fixture.append(stockCodeBlock(VALID_SPEC.replace('你好，世界', '外部围栏'), 'dsh-ui'))
+      document.body.prepend(fixture)
+      expect(await waitFor(() => fixture.querySelector('.genui-dom-fence')?.textContent?.includes('外部围栏') === true)).toBe(true)
+    } finally { dispose() }
+  })
+
   it.each(['characterData', 'childList'] as const)('does not revisit mounted fences for composer-only %s changes, but handles mixed batches', async (mutation) => {
     const row = assistantRow('composer-isolation')
     const block = stockCodeBlock(VALID_SPEC, 'dsh-ui')
@@ -170,7 +287,6 @@ describe('installDomFenceRenderer', () => {
       await tick(80)
       expect(frames).not.toHaveBeenCalled()
       expect(fenceReads).not.toHaveBeenCalled()
-
       draft.data += '混合批次'
       block.querySelector('code')!.firstChild!.textContent = VALID_SPEC.replace('你好，世界', '正文已经更新')
       expect(await waitFor(() => row.querySelector('.genui-dom-fence')?.textContent?.includes('正文已经更新') === true)).toBe(true)
@@ -283,7 +399,6 @@ describe('installDomFenceRenderer', () => {
   })
 
   it.each(['Code', 'Code block', '代码块', 'Код', 'Código', 'Codice', 'Kode'])('renders canonical GenUI from a generic %s banner', async label => {
-
     const row = assistantRow('generic-valid')
     const block = genericCodeBlock(VALID_SPEC, label)
     row.appendChild(block)
@@ -396,7 +511,6 @@ describe('installDomFenceRenderer', () => {
   })
 
   it('takes over a generic banner whose body only needs tier-1 punctuation repairs', async () => {
-
     const repairable = '{"items":[{"type":"keyvalue","pairs":[{"key":"备注","value":"他说"可以"了 ✓"}]}]}'
     expect(() => JSON.parse(repairable)).toThrow()
     const row = assistantRow('generic-repairable')
@@ -410,8 +524,7 @@ describe('installDomFenceRenderer', () => {
     } finally { dispose() }
   })
 
-  it('takes over a generic banner whose body is a spec followed by trailing junk', async () => {
-
+  it('keeps a generic fence visible when its JSON has unconsumed trailing content', async () => {
     const body = '{"items":[{"type":"table","columns":["观察项"],"rows":[["RL3b 转 pass"]]}]}'
     const leaker = `${body}\n</x> parameter>\n</x> invoke>\n</x> calls>`
     const row = assistantRow('generic-trailing-junk')
@@ -420,8 +533,10 @@ describe('installDomFenceRenderer', () => {
     document.body.appendChild(row)
     const dispose = installDomFenceRenderer(makeModernCtx('generic-session'), () => {})
     try {
-      expect(await waitFor(() => block.hasAttribute('data-genui-rendered'))).toBe(true)
-      expect(await waitFor(() => row.querySelector('.genui-dom-fence')?.textContent?.includes('RL3b 转 pass') === true)).toBe(true)
+      expect(await waitFor(() => row.querySelector('[role=alert]') !== null)).toBe(true)
+      expect(block.style.display).not.toBe('none')
+      expect(block.textContent).toContain(leaker)
+      expect(row.querySelector('.genui-dom-fence')).toBeNull()
     } finally { dispose() }
   })
 
@@ -460,7 +575,6 @@ describe('installDomFenceRenderer', () => {
   })
 
   it.each(['json', 'JSON', 'python'])('keeps a banner-labeled %s block even with the generic banner marker', async language => {
-
     const row = assistantRow(`banner-language-${language}`)
     const block = genericCodeBlock(VALID_SPEC, language)
     row.appendChild(block)
@@ -810,7 +924,6 @@ describe('installDomFenceRenderer', () => {
   })
 
   it('declares its cordis service injects (boot sweep depends on it)', () => {
-
     expect([...inject].sort()).toEqual(['sessions', 'slots'])
   })
 
@@ -897,7 +1010,6 @@ describe('installDomFenceRenderer', () => {
     const dispose = installDomFenceRenderer(makeCtx('sess-1', send), send)
     try {
       await tick()
-
       expect(block.hasAttribute('data-genui-rendered')).toBe(true)
       expect(block.style.display).toBe('none')
       const container = row.querySelector('.genui-dom-fence')
@@ -905,7 +1017,6 @@ describe('installDomFenceRenderer', () => {
       expect(container!.textContent).toContain('你好，世界')
       const firstReveal = container!.querySelector<HTMLElement>('[class*="reveal"]')!
       fireEvent.animationEnd(firstReveal)
-
       block.querySelector('code')!.textContent = '{"items":[{"type":"text","content":"你好，世界"},{"type":"text","content":"第二块"}]}'
       await waitFor(() => row.querySelector('.genui-dom-fence')?.textContent?.includes('第二块') === true)
       expect(row.querySelector('.genui-dom-fence')?.textContent).toContain('第二块')
@@ -913,7 +1024,6 @@ describe('installDomFenceRenderer', () => {
       expect(reveals[0]).toBe(firstReveal)
       expect(reveals[0]!.style.animation).toBe('none')
       expect(reveals[1]!.style.animation).not.toBe('none')
-
       row.removeAttribute('data-streaming')
       expect(await waitFor(() => [...container!.querySelectorAll<HTMLElement>('[class*="reveal"]')]
         .every(element => element.style.animation === 'none'))).toBe(true)
@@ -932,13 +1042,11 @@ describe('installDomFenceRenderer', () => {
     const dispose = installDomFenceRenderer(makeCtx('sess-1', send), send)
     try {
       await tick()
-
       expect(block.hasAttribute('data-genui-rendered')).toBe(true)
       expect(block.style.display).toBe('none')
       const skeleton = row.querySelector('.genui-dom-fence [class*="skeleton"]')
       expect(skeleton).not.toBeNull()
       expect(skeleton!.getAttribute('role')).toBe('status')
-
       block.querySelector('code')!.textContent = '{"items":[{"type":"text","content":"你好，世界"}]}'
       await waitFor(() => row.querySelector('.genui-dom-fence')?.textContent?.includes('你好，世界') === true)
       expect(row.querySelector('.genui-dom-fence [class*="skeleton"]')).toBeNull()
@@ -958,7 +1066,6 @@ describe('installDomFenceRenderer', () => {
     try {
       await tick()
       expect(row.querySelector('.genui-dom-fence [class*="skeleton"]')).not.toBeNull()
-
       row.removeAttribute('data-streaming')
       await tick()
       expect(row.querySelector('.genui-dom-fence')).toBeNull()
@@ -994,12 +1101,10 @@ describe('installDomFenceRenderer', () => {
     const dispose = installDomFenceRenderer(makeCtx('sess-1', send), send)
     try {
       await tick()
-
       expect(block.hasAttribute('data-genui-rendered')).toBe(true)
       expect(block.style.display).toBe('none')
       expect(row.querySelector('.genui-dom-fence')?.textContent).toBe('')
       expect(getPanelSpec('sess-1')).toBeNull()
-
       row.removeAttribute('data-streaming')
       await tick()
       expect(getPanelSpec('sess-1')?.title).toBe('面板A')
@@ -1042,7 +1147,6 @@ describe('installDomFenceRenderer', () => {
       await tick()
       const container = row.querySelector<HTMLElement>('.genui-dom-fence')
       expect(container).not.toBeNull()
-
       container!.remove()
       block.style.display = ''
       await tick()
@@ -1084,10 +1188,8 @@ describe('installDomFenceRenderer', () => {
       const alert = row.querySelector('.genui-dom-fence-diagnostic [role="alert"]')
       expect(alert).not.toBeNull()
       expect(alert!.textContent).toContain('dsh-ui')
-
       expect(block.style.display).toBe('')
       expect(block.textContent).toContain('content')
-
       expect(row.querySelector('.genui-dom-fence-diagnostic')!.nextElementSibling).toBe(block)
       await tick(60)
       expect(row.querySelectorAll('.genui-dom-fence-diagnostic')).toHaveLength(1)
@@ -1141,7 +1243,6 @@ describe('installDomFenceRenderer', () => {
     try {
       await tick()
       expect(row.querySelector('.genui-dom-fence-diagnostic')).not.toBeNull()
-
       block.querySelector('code')!.textContent = VALID_SPEC
       const mounted = await waitFor(() => row.querySelector('[data-genui]') !== null)
       expect(mounted).toBe(true)
@@ -1164,7 +1265,6 @@ describe('installDomFenceRenderer', () => {
       await tick()
       const container = row.querySelector('.genui-dom-fence-diagnostic')!
       container.textContent = ''
-
       row.setAttribute('data-probe', '1')
       const restored = await waitFor(() => row.querySelector('.genui-dom-fence-diagnostic [role="alert"]') !== null)
       expect(restored).toBe(true)
@@ -1205,7 +1305,6 @@ describe('installDomFenceRenderer', () => {
       const button = row.querySelector('.genui-dom-fence button')
       expect(button).not.toBeNull()
       fireEvent.click(button!)
-
       await tick(400)
       expect(send).toHaveBeenCalledTimes(1)
       const [sessionId, action] = send.mock.calls[0] as [string, string, unknown]
@@ -1245,7 +1344,6 @@ describe('installDomFenceRenderer', () => {
       await tick()
       expect(block.hasAttribute('data-genui-rendered')).toBe(true)
       expect(block.style.display).toBe('none')
-
       const container = row.querySelector('.genui-dom-fence')
       expect(container).not.toBeNull()
       expect(container!.textContent).toBe('')
@@ -1331,7 +1429,6 @@ describe('installDomFenceRenderer', () => {
 })
 
 describe('anchor-less rows (Safari fallback render path)', () => {
-
   it('renders a settled dsh-ui fence when the row lacks data-chat-anchor-key', async () => {
     const row = document.createElement('div')
     row.setAttribute('data-chat-flow-kind', 'assistant-step')
@@ -1366,7 +1463,6 @@ describe('anchor-less rows (Safari fallback render path)', () => {
   })
 
   it('assigns distinct fallback identities to sibling fences in an anchor-less row', async () => {
-
     const row = document.createElement('div')
     row.setAttribute('data-chat-flow-kind', 'assistant-step')
     const first = stockCodeBlock('{"panel":true,"title":"面板A","items":[{"type":"text","content":"A"}]}', 'dsh-ui')
@@ -1418,10 +1514,8 @@ describe('anchor-less rows (Safari fallback render path)', () => {
       await tick()
       await tick()
       const calls = warn.mock.calls.filter(([m]) => String(m).includes('[dsh-genui]'))
-
       expect(calls).toHaveLength(1)
       expect(String(calls[0]![0])).toContain('data-chat-anchor-key')
-
       expect(anchoredBlock.hasAttribute('data-genui-rendered')).toBe(true)
       expect(bareBlock.hasAttribute('data-genui-rendered')).toBe(true)
     } finally {
@@ -1453,7 +1547,6 @@ describe('anchor-less rows (Safari fallback render path)', () => {
 })
 
 describe('persisted replay barrier across page refresh (issue #4)', () => {
-
   const PANEL = (title: string, content: string) =>
     `{"panel":true,"title":"${title}","items":[{"type":"text","content":"${content}"}]}`
 
@@ -1470,7 +1563,6 @@ describe('persisted replay barrier across page refresh (issue #4)', () => {
     document.body.appendChild(row3)
     let dispose = installDomFenceRenderer(makeCtx('sess-refresh', send), send)
     try {
-
       expect(await waitFor(() => getPanelSpec('sess-refresh')?.title === '面板B')).toBe(true)
 
       dispose()
@@ -1495,7 +1587,6 @@ describe('persisted replay barrier across page refresh (issue #4)', () => {
   })
 
   it('keeps per-step monotonicity within one turn (later step wins)', async () => {
-
     const send = vi.fn()
     const rowA = assistantRow('14:assistant-step5:0')
     const blockA = stockCodeBlock(PANEL('面板甲', '甲'), 'dsh-ui')
@@ -1563,7 +1654,6 @@ describe('multi-surface discovery across host DOM shapes (issue #6)', () => {
       await tick()
       expect(block.hasAttribute('data-genui-rendered')).toBe(true)
       expect(row.querySelector('.genui-dom-fence')?.textContent).toContain('你好，世界')
-
       const calls = warn.mock.calls.filter(([m]) => String(m).includes('围栏表面类名未被已知选择器命中'))
       expect(calls).toHaveLength(1)
     } finally {
@@ -1573,7 +1663,6 @@ describe('multi-surface discovery across host DOM shapes (issue #6)', () => {
   })
 
   it('never self-identifies through code that literally contains the text dsh-ui', async () => {
-
     const row = assistantRow('s23')
     const block = stockCodeBlock('{"items":[{"type":"text","content":"用 dsh-ui 围栏渲染"}]}', 'json')
     row.appendChild(block)
@@ -1591,7 +1680,6 @@ describe('multi-surface discovery across host DOM shapes (issue #6)', () => {
   })
 
   it('only the outermost element of a nested modifier surface is taken over', async () => {
-
     const row = assistantRow('s24')
     const outer = deepsuiteCodeBlock(VALID_SPEC, 'dsh-ui', 'code-block')
     const inner = document.createElement('div')
@@ -1607,7 +1695,6 @@ describe('multi-surface discovery across host DOM shapes (issue #6)', () => {
       expect(outer.hasAttribute('data-genui-rendered')).toBe(true)
       expect(inner.hasAttribute('data-genui-rendered')).toBe(false)
       expect(outer.style.display).toBe('none')
-
       expect(row.querySelectorAll('.genui-dom-fence')).toHaveLength(1)
       expect(row.querySelector('.genui-dom-fence')?.textContent).toContain('你好，世界')
     } finally {
@@ -1616,7 +1703,6 @@ describe('multi-surface discovery across host DOM shapes (issue #6)', () => {
   })
 
   it('renders both fences when two .code-block surfaces sit side by side in one row', async () => {
-
     const row = assistantRow('s25')
     const first = deepsuiteCodeBlock('{"panel":true,"title":"面板甲","items":[{"type":"text","content":"甲"}]}', 'dsh-ui')
     const second = deepsuiteCodeBlock('{"panel":true,"title":"面板乙","items":[{"type":"text","content":"乙"}]}', 'dsh-ui')
@@ -1636,7 +1722,6 @@ describe('multi-surface discovery across host DOM shapes (issue #6)', () => {
   })
 
   it('streaming takeover works on a deepsuite surface with an explicit language', async () => {
-
     const row = assistantRow('s26', true)
     const block = deepsuiteCodeBlock('{"items":[{"type":"text","content":"你好，世界"},{"type":"te', 'dsh-ui')
     row.appendChild(block)
@@ -1645,14 +1730,11 @@ describe('multi-surface discovery across host DOM shapes (issue #6)', () => {
     const dispose = installDomFenceRenderer(makeCtx('sess-6-7', send), send)
     try {
       await tick()
-
       expect(block.hasAttribute('data-genui-rendered')).toBe(true)
       expect(row.querySelector('.genui-dom-fence')?.textContent).toContain('你好，世界')
-
       block.querySelector('code')!.textContent = '{"items":[{"type":"text","content":"你好，世界"},{"type":"text","content":"第二块"}]}'
       await waitFor(() => row.querySelector('.genui-dom-fence')?.textContent?.includes('第二块') === true)
       expect(row.querySelector('.genui-dom-fence')?.textContent).toContain('第二块')
-
       row.removeAttribute('data-streaming')
       await tick()
       expect(block.hasAttribute('data-genui-rendered')).toBe(true)
@@ -1686,20 +1768,17 @@ describe('shared markdown root with mixed code blocks (issue #13)', () => {
     try {
       await tick()
       await tick()
-
       expect(genui.hasAttribute('data-genui-rendered')).toBe(true)
       expect(genui.style.display).toBe('none')
       expect(python.hasAttribute('data-genui-rendered')).toBe(false)
       expect(python.style.display).toBe('')
       expect(python.textContent).toContain('LineSegment')
       expect(root.style.display).toBe('')
-
       expect(row.querySelectorAll('.genui-dom-fence')).toHaveLength(1)
       expect(root.querySelectorAll('.genui-dom-fence')).toHaveLength(1)
       const container = row.querySelector('.genui-dom-fence')
       expect(container?.previousElementSibling).toBe(genui)
       expect(container!.textContent).toContain('你好，世界')
-
       const drift = warn.mock.calls.filter(([m]) => String(m).includes('围栏表面类名未被已知选择器命中'))
       expect(drift).toHaveLength(0)
     } finally {
@@ -1721,7 +1800,6 @@ describe('shared markdown root with mixed code blocks (issue #13)', () => {
     const dispose = installDomFenceRenderer(makeCtx('sess-13-2', send), send)
     try {
       await tick()
-
       expect(first.hasAttribute('data-genui-rendered')).toBe(true)
       expect(second.hasAttribute('data-genui-rendered')).toBe(true)
       expect(root.style.display).toBe('')
@@ -1733,7 +1811,6 @@ describe('shared markdown root with mixed code blocks (issue #13)', () => {
   })
 
   it('keeps the structural backstop working for an unknown surface beside a known python block', async () => {
-
     const row = assistantRow('s32')
     const root = markdownRoot()
     const unknown = deepsuiteCodeBlock(VALID_SPEC, 'dsh-ui', 'host-fence-v99')
@@ -1763,7 +1840,6 @@ describe('final-answer blank-out hardening (issue #19)', () => {
   it('refuses to take over a message-level container that labels dsh-ui (prose stays visible)', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const row = assistantRow('s40')
-
     const root = document.createElement('div')
     root.className = 'host-message-body'
     const label = document.createElement('div')
@@ -1782,13 +1858,11 @@ describe('final-answer blank-out hardening (issue #19)', () => {
     try {
       await tick()
       await tick()
-
       expect(root.style.display).toBe('')
       expect(root.hasAttribute('data-genui-rendered')).toBe(false)
       expect(prose.isConnected).toBe(true)
       expect(pre.isConnected).toBe(true)
       expect(row.querySelector('.genui-dom-fence')).toBeNull()
-
       const calls = warn.mock.calls.filter(([m]) => String(m).includes('疑似消息容器'))
       expect(calls).toHaveLength(1)
     } finally {
@@ -1840,7 +1914,6 @@ describe('final-answer blank-out hardening (issue #19)', () => {
       const input = container!.querySelector('input')!
       fireEvent.change(input, { target: { value: 'typing' } })
       fireEvent.click(container!.querySelector('button')!)
-
       container!.replaceChildren()
       await tick()
       expect(block.style.display).toBe('none')
@@ -1867,7 +1940,6 @@ describe('final-answer blank-out hardening (issue #19)', () => {
     try {
       await tick()
       expect(row.querySelector('.genui-dom-fence')).not.toBeNull()
-
       block.remove()
       await tick()
       expect(row.querySelector('.genui-dom-fence')).toBeNull()
@@ -1889,7 +1961,6 @@ describe('final-answer blank-out hardening (issue #19)', () => {
     const dispose = installDomFenceRenderer(makeCtx('sess-19-5', send), send)
     try {
       await tick()
-
       expect(block.style.display).toBe('')
       expect(block.hasAttribute('data-genui-rendered')).toBe(false)
       expect(row.querySelector('.genui-dom-fence')).toBeNull()
@@ -1924,7 +1995,6 @@ describe('incremental discovery (scan budget, dedupe, source rescan)', () => {
       row.removeAttribute('data-streaming')
       await tick()
       expect(block.hasAttribute('data-genui-rendered')).toBe(false)
-
       expect(update).toBeTypeOf('function')
       update!()
       await tick(120)
@@ -1932,7 +2002,6 @@ describe('incremental discovery (scan budget, dedupe, source rescan)', () => {
       expect(block.hasAttribute('data-genui-rendered')).toBe(false)
       expect(prose.isConnected).toBe(true)
       expect(row.querySelector('.genui-dom-fence')).toBeNull()
-
       prose.remove()
       block.querySelector('code')!.firstChild!.textContent = VALID_SPEC + ' '
       expect(await waitFor(() => block.hasAttribute('data-genui-rendered'))).toBe(true)
@@ -1945,7 +2014,6 @@ describe('incremental discovery (scan budget, dedupe, source rescan)', () => {
       ? stockCodeBlock(VALID_SPEC, 'dsh-ui')
       : document.createElement('span')
     if (kind === 'tag-text') pending.textContent = `<dsh-ui>${VALID_SPEC}</dsh-ui>`
-
     const first = kind === 'surface'
       ? stockCodeBlock(VALID_SPEC, 'dsh-ui')
       : document.createElement('span')
@@ -1975,7 +2043,6 @@ describe('incremental discovery (scan budget, dedupe, source rescan)', () => {
       expect(pending.style.display).toBe('')
       expect(pending.hasAttribute('data-genui-rendered')).toBe(false)
       expect(row.querySelectorAll('.genui-dom-fence')).toHaveLength(1)
-
       expect(row.hasAttribute('data-streaming')).toBe(true)
       expect(first.style.display).toBe('none')
     } finally {
@@ -1995,13 +2062,11 @@ describe('incremental discovery (scan budget, dedupe, source rescan)', () => {
     try {
       await tick()
       expect(first.hasAttribute('data-genui-rendered')).toBe(true)
-
       const late = stockCodeBlock(VALID_SPEC, 'dsh-ui')
       row.append(late)
       expect(await waitFor(() => late.hasAttribute('data-genui-rendered'))).toBe(true)
       expect(late.style.display).toBe('none')
       expect(first.hasAttribute('data-genui-rendered')).toBe(true)
-
       expect(row.querySelectorAll('.genui-dom-fence')).toHaveLength(2)
     } finally {
       dispose()
@@ -2015,7 +2080,6 @@ describe('incremental discovery (scan budget, dedupe, source rescan)', () => {
       row.append(blocks[index]!)
       document.body.append(row)
     }
-
     const steps: Record<string, unknown> = {}
     const chat = { nodes: { get: (key: string) => steps[key] } }
     let update: (() => void) | undefined
@@ -2033,7 +2097,6 @@ describe('incremental discovery (scan budget, dedupe, source rescan)', () => {
           data: { blocks: [{ kind: 'text', text }] },
         }
       }
-
       update?.()
       expect(await waitFor(() => blocks.every(block => block.hasAttribute('data-genui-rendered')))).toBe(true)
       expect(document.querySelectorAll('.genui-dom-fence')).toHaveLength(2)
@@ -2055,7 +2118,6 @@ describe('incremental discovery (scan budget, dedupe, source rescan)', () => {
     const mounted = (): number => blocks.filter(block => block.hasAttribute('data-genui-rendered')).length
     const fakeRoot = { render: vi.fn(), unmount: vi.fn() }
     setDomRootFactory(() => fakeRoot as unknown as ReturnType<typeof createRoot>)
-
     let fakeNow = 0
     const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => {
       fakeNow += 5
@@ -2067,7 +2129,6 @@ describe('incremental discovery (scan budget, dedupe, source rescan)', () => {
       dispose = installDomFenceRenderer(makeCtx('inc-burst', send), send)
       expect(mounted()).toBeGreaterThan(0)
       expect(mounted()).toBeLessThan(total)
-
       expect(await waitFor(() => mounted() === total, 5000)).toBe(true)
       expect(blocks.every(block => block.style.display === 'none')).toBe(true)
       expect(row.querySelectorAll('.genui-dom-fence')).toHaveLength(total)
@@ -2084,7 +2145,6 @@ describe('incremental discovery (scan budget, dedupe, source rescan)', () => {
     const dispose = installDomFenceRenderer(makeCtx('inc-wrap-1', send), send)
     try {
       await tick()
-
       const wrapper = document.createElement('div')
       const span = document.createElement('span')
       span.textContent = `<dsh-ui>${VALID_SPEC}</dsh-ui>`
@@ -2108,7 +2168,6 @@ describe('incremental discovery (scan budget, dedupe, source rescan)', () => {
     try {
       await tick()
       expect(first.hasAttribute('data-genui-rendered')).toBe(true)
-
       const late = deepsuiteCodeBlock(VALID_SPEC, 'dsh-ui', 'host-fence-v99')
       row.append(late)
       expect(await waitFor(() => late.hasAttribute('data-genui-rendered'))).toBe(true)
@@ -2125,7 +2184,6 @@ describe('incremental discovery (scan budget, dedupe, source rescan)', () => {
     const dispose = installDomFenceRenderer(makeCtx('inc-container-1', send), send)
     try {
       await tick()
-
       const container = document.createElement('div')
       container.className = 'md-code-block'
       const label = document.createElement('div')
@@ -2141,7 +2199,6 @@ describe('incremental discovery (scan budget, dedupe, source rescan)', () => {
       expect(container.hasAttribute('data-genui-rendered')).toBe(false)
       expect(prose.isConnected).toBe(true)
       expect(row.querySelector('.genui-dom-fence')).toBeNull()
-
       pre.textContent = JSON.stringify({ title: '卡片2', items: [{ type: 'text', content: '你好，世界' }] })
       await tick(120)
       expect(container.style.display).toBe('')
@@ -2172,7 +2229,6 @@ describe('incremental discovery (scan budget, dedupe, source rescan)', () => {
     try {
       await tick()
       expect(container.style.display).toBe('')
-
       pre.textContent = JSON.stringify({ title: '卡片2', items: [{ type: 'text', content: '你好，世界' }] })
       await tick(120)
       expect(container.style.display).toBe('')
@@ -2237,7 +2293,6 @@ describe('incremental discovery (scan budget, dedupe, source rescan)', () => {
     try {
       dispose = installDomFenceRenderer(makeCtx('inc-late-burst', send), send)
       await tick()
-
       row.append(holder)
       expect(await waitFor(() => mounted() === total, 5000)).toBe(true)
       expect(holder.querySelectorAll('.genui-dom-fence')).toHaveLength(total)

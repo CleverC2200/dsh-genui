@@ -57,7 +57,6 @@ describe('table.wrap opt-in prose layout', () => {
     const plain = render(<GenuiBlock spec={proseSpec()} />).container
     expect(wrapped.textContent).toBe(plain.textContent)
     expect(wrapped.querySelectorAll('td')).toHaveLength(plain.querySelectorAll('td').length)
-
     expect(wrapped.querySelectorAll('td[class*="tdMultiline"]')).toHaveLength(0)
     expect(wrapped.querySelectorAll('td[class*="tdCode"]')).toHaveLength(0)
   })
@@ -71,15 +70,12 @@ describe('table.wrap opt-in prose layout', () => {
   })
 
   it('pins the prose stylesheet contract and the #326 guards', () => {
-
     const css = readFileSync(join(process.cwd(), 'src/client/GenuiBlock.module.css'), 'utf8')
-
     expect(css).toMatch(/\.tableWrapProse > \.table\s*\{[^}]*width:\s*100%[^}]*min-width:\s*0[^}]*table-layout:\s*auto/)
-
     expect(css).toMatch(/\.tableWrapProse > \.table[^{}]*\{[^}]*white-space:\s*normal[^}]*overflow-wrap:\s*anywhere[^}]*min-width:\s*6em/)
-
     expect(css).toMatch(/\.table\s*\{[^}]*width:\s*max-content[^}]*min-width:\s*100%/)
     expect(css).toMatch(/\.table th\s*\{[^}]*white-space:\s*nowrap/)
     expect(css).toMatch(/\.table td\s*\{[^}]*white-space:\s*nowrap/)
+    expect(css).toMatch(/\.tableWrapProse > \.table[^{}]*\.inlineCode\s*\{[^}]*box-decoration-break:\s*clone[^}]*backdrop-filter:\s*none/)
   })
 })

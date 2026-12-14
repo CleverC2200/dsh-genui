@@ -1,6 +1,6 @@
 # 公司 DSH 适配
 
-上游基线为 omdsh-dev/dsh-genui 的 v0.16.0，提交 92209256d3c27f99a7b363823f4d654679e97204。上游贡献及许可保留在 Git 历史和 LICENSE 中。
+上游基线为 omdsh-dev/dsh-genui 的 v0.18.0 及步骤条修复 #493，提交 e494552e2f2aae12d6eb9e202a00dc6213b95f5d。上游贡献及许可保留在 Git 历史和 LICENSE 中。
 
 插件名称与 dsh-ui、genui-action 协议保持上游标识，兼容已保存的会话、围栏和宿主模块引用。独立维护版本使用 company 后缀，产物由本仓库的 GitHub Release 提供。package.json 的 private 阻止向上游 npm 包误发布；上游 npm 与 Pages 工作流仅允许在上游仓库运行。
 

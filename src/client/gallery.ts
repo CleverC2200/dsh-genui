@@ -1,4 +1,5 @@
 import type { GenuiSpec } from './spec.ts'
+import { posterStudioHtml } from './examples/poster-studio.ts'
 
 export const gallerySpec: GenuiSpec = {
   title: 'GenUI · 组件选集',
@@ -18,7 +19,6 @@ export const gallerySpec: GenuiSpec = {
     { type: 'divider', label: '数据' },
     { type: 'grid', cols: 2, items: [
       { type: 'card', eyebrow: '档案', title: '性能指标', items: [
-
         { type: 'table', columns: ['指标', 'Q1', 'Q2', 'Q3'], rows: [
           ['延迟', 92, 87, 81], ['吞吐', '1.2k', '1.4k', '1.6k'], ['错误率', '0.3%', '0.2%', '0.1%'],
           ['营收', '3.5万', '4.1万', '5.2万'], ['注册', '1,234', '2,345', '3,456'],
@@ -186,7 +186,6 @@ export const gallerySpec: GenuiSpec = {
       { type: 'avatar', name: 'Bob', color: '#3d9e8f' },
       { type: 'link', label: '详情链接' },
     ], wrap: true },
-
     { type: 'row', items: [
       { type: 'icon', name: 'Function', tone: 'info', tile: true },
       { type: 'icon', name: 'Nodes', tone: 'success', tile: true },
@@ -231,6 +230,26 @@ export const gallerySpec: GenuiSpec = {
       ] },
       { name: 'README.md', type: 'file' },
     ] },
+    {
+      type: 'visual', title: '看台入场券',
+      html: `<style>
+        .ticket { display:grid; grid-template-columns:minmax(0,1fr) auto; max-width:34rem;
+          border:1px solid var(--border); border-radius:.8rem; overflow:hidden }
+        .seat,.stub { padding:1em 1.25em }
+        .seat { background:color-mix(in srgb,var(--primary) 8%,var(--background)) }
+        .seat h3 { font-size:1.6em; margin:.25em 0 }
+        .stub { display:grid; align-content:center; justify-items:center; border-inline-start:1px dashed var(--border) }
+        .stub strong { font-size:2.2em; line-height:1.2; font-variant-numeric:tabular-nums }
+        details { grid-column:1/-1; padding:.65em 1.25em; border-top:1px solid var(--border) }
+        details p { margin:.5em 0 0 }
+      </style>
+      <article class="ticket">
+        <div class="seat"><span>周末联赛</span><h3>南看台</h3><span>B 区 · 06 排</span></div>
+        <div class="stub"><span>座位</span><strong>12</strong></div>
+        <details><summary>入场路线</summary><p>从南门入场，沿 B 区标识上至二层。</p></details>
+      </article>`,
+    },
+    { type: 'visual', title: '印间 · 海报编辑器', html: posterStudioHtml },
     { type: 'svg', title: 'svg · 独立图片预览（隔离渲染）', height: 160, code: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 120"><rect width="220" height="120" rx="10" fill="#534ab7"/><rect x="16" y="16" width="88" height="40" rx="6" fill="#7f74f2"/><text x="60" y="42" text-anchor="middle" fill="#fff" font-size="13">网关</text><rect x="116" y="64" width="88" height="40" rx="6" fill="#3ecf8e"/><text x="160" y="90" text-anchor="middle" fill="#fff" font-size="13">服务</text><path d="M104 56 L116 76" stroke="#fff" stroke-width="2"/></svg>' },
   ],
 }

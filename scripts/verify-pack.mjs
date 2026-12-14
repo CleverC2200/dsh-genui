@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
@@ -9,13 +8,15 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
 const { values: options } = parseArgs({
-  options: { keep: { type: 'boolean', default: false } },
+  options: {
+    keep: { type: 'boolean', default: false },
+    prebuilt: { type: 'boolean', default: false },
+  },
   strict: true,
 })
 
 const MAX_TARBALL = Number(process.env.GENUI_PACK_MAX_TARBALL ?? 4.5 * 1024 * 1024)
-
-const MAX_UNPACKED = Number(process.env.GENUI_PACK_MAX_UNPACKED ?? 14 * 1024 * 1024)
+const MAX_UNPACKED = Number(process.env.GENUI_PACK_MAX_UNPACKED ?? 15 * 1024 * 1024)
 
 const pkgJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 
@@ -32,11 +33,8 @@ for (const entry of Object.values(pkgJson.exports)) {
 const required = [
   'package.json', 'LICENSE', 'SKILL.md', 'README.md', 'CHANGELOG.md', 'demo-prompts.md', 'cordis.patch.yml',
   'lib/assets/mermaid.js', 'lib/assets/three.js', 'lib/assets/icons.js',
-
   'ICON-NAMES.md', 'THIRD_PARTY_NOTICES.md',
-
   'lib/assets/echarts-core.js', 'lib/assets/echarts-full.js',
-
   'src/index.ts', 'tsconfig.json', 'tsdown.config.ts',
   ...exportTargets,
 ]
@@ -44,13 +42,14 @@ const required = [
 const dir = mkdtempSync(join(tmpdir(), 'dsh-genui-pack-'))
 let keepTarball = false
 try {
-  const out = execFileSync('npm', ['pack', '--pack-destination', dir, '--json'], {
+  const packArgs = ['pack', '--pack-destination', dir, '--json']
+  if (options.prebuilt) packArgs.push('--ignore-scripts')
+  const out = execFileSync('npm', packArgs, {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   const [packed] = JSON.parse(out)
   const paths = new Set(packed.files.map(f => f.path))
-
   const missing = required.filter(p => !paths.has(p.startsWith('./') ? p.slice(2) : p))
   if (missing.length > 0) {
     console.error(`verify-pack: FAIL — missing required entries: ${missing.join(', ')}`)

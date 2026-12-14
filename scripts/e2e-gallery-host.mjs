@@ -4,6 +4,10 @@ import { mkdir, readFile, writeFile, access, copyFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+const compatibilityVersions = new Set(JSON.parse(await readFile(
+  new URL('./compat-host-versions.json', import.meta.url), 'utf8',
+)))
+
 import { computedSpec, panelBase, panelAppend, editPanelBeforeAppend, checkPanelAfterAppend, runComputedBrowserChecks } from './computed-browser-checks.mjs'
 
 const fence = spec => `\`\`\`dsh-ui\n${JSON.stringify(spec)}\n\`\`\``
@@ -24,17 +28,16 @@ export function replayChunks(text) {
 export function gallerySmokeEnvironment(source, dshHome) {
   const allow = new Set(['PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LANGUAGE',
     'LC_ALL', 'LC_CTYPE', 'TZ', 'TERM', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR'])
-
   return { ...Object.fromEntries(Object.entries(source).filter(([key]) => allow.has(key) || /_proxy$/iu.test(key))), DSH_HOME: dshHome }
 }
 
-export async function prepareGalleryConversation({ dshRoot, dshHome, spec, publishedHost }) {
+export async function prepareGalleryConversation({ dshRoot, dshHome, spec, publishedHost, compatibility = false }) {
   const host = publishedHost === undefined
     ? JSON.parse(await readFile(join(dshRoot, 'apps/cli/package.json'), 'utf8'))
     : { version: publishedHost.hostVersion }
-
-  if (host.version === '0.2.0-rc.1') return null
-  assert.ok(['0.2.1-rc.3', '0.2.1-rc.5', '0.2.2-alpha.2', '0.2.2-rc.1'].includes(host.version), 'Unrecognized host must not silently skip conversation coverage')
+  if (host.version === '0.2.0-rc.1' && !compatibility) return null
+  if (compatibility) assert.ok(publishedHost && compatibilityVersions.has(host.version), 'Expected an exact compatibility host')
+  else assert.ok(['0.2.1-rc.3', '0.2.1-rc.5', '0.2.2-alpha.2', '0.2.2-rc.1', '0.2.2-rc.5', '0.2.3-alpha.3', '0.2.3-alpha.4'].includes(host.version), 'Unrecognized host must not silently skip conversation coverage')
   const replayModule = publishedHost?.modules.replayModule ?? join(dshRoot, 'packages/test-support/llm-replay/lib/index.js')
   await access(replayModule)
   const root = join(dshHome, 'gallery-e2e')
@@ -45,11 +48,10 @@ export async function prepareGalleryConversation({ dshRoot, dshHome, spec, publi
   const replayFile = join(root, 'replay.json')
   const config = { sessionId, provider: 'gallery-e2e-replay', model: 'gallery-e2e', replayModule, replayFile, auditFile }
   await writeFile(auditFile, '')
-  const initialText = [spec, computedSpec, panelBase].map(fence).join('\n\n')
+  const initialText = (compatibility ? [spec] : [spec, computedSpec, panelBase]).map(fence).join('\n\n')
   const choiceText = `${ACK}\n\n${fence(panelAppend)}`
   await writeFile(replayFile, JSON.stringify([replayChunks(initialText), replayChunks(choiceText), replayChunks(COMPUTED_ACK)]))
   const patchFile = join(root, 'cordis.patch.yml')
-
   const fixtureRoot = join(root, 'host-fixture')
   await mkdir(fixtureRoot, { recursive: true })
   await writeFile(join(fixtureRoot, 'package.json'), JSON.stringify({
@@ -57,20 +59,16 @@ export async function prepareGalleryConversation({ dshRoot, dshHome, spec, publi
   }))
   const plugin = join(fixtureRoot, 'index.mjs')
   await copyFile(fileURLToPath(new URL('./fixtures/gallery-host.mjs', import.meta.url)), plugin)
-
   await writeFile(patchFile, JSON.stringify([
     { id: 'agent-default-model', config: { provider: config.provider, model: config.model } },
     { insert: [{ id: 'e2e-gallery-host', name: plugin, config }] },
   ]))
-
   const readAudit = async () => (await readFile(auditFile, 'utf8')).split('\n').filter(Boolean).map(JSON.parse)
-
   const audit = async () => {
     const rows = await readAudit()
     assert.deepEqual(rows.filter(row => row.type === 'agent-error' || row.allowed === false), [], 'Synthetic host reported a rejected request or AgentLoop error')
     return rows
   }
-
   const waitFor = async (predicate, label) => {
     const deadline = Date.now() + 30000
     do {
@@ -80,11 +78,8 @@ export async function prepareGalleryConversation({ dshRoot, dshHome, spec, publi
     } while (Date.now() < deadline)
     assert.fail(`${label} did not settle within 30 seconds`)
   }
-
   const textOf = row => row.message.content.filter(part => part.type === 'text').map(part => part.text).join('')
-
   const users = rows => rows.filter(row => row.type === 'user-message' && row.message.source.kind === 'user')
-
   const assertNoActions = async () => {
     const rows = await audit()
     const inputs = users(rows)
@@ -96,7 +91,6 @@ export async function prepareGalleryConversation({ dshRoot, dshHome, spec, publi
     return { userMessages: 1, genuiActions: 0, replayCalls: 1 }
   }
   let workspaceId = null
-
   const openExistingConversation = async ({ page, dismissCredentialsOverlay }) => {
     assert.ok(workspaceId, 'Create the one gallery session before selecting it in another context')
     await assertNoActions()
@@ -118,11 +112,9 @@ export async function prepareGalleryConversation({ dshRoot, dshHome, spec, publi
   return {
     webArgs: ['--patch', patchFile], cwd: join(root, 'workspace'), sessionId, auditFile,
     openExistingConversation,
-
     async openConversation({ page, dismissCredentialsOverlay }) {
       assert.equal(workspaceId, null, 'The replay fixture must be created and prompted only once')
       await waitFor(rows => rows.some(row => row.type === 'ready'), 'Replay configuration')
-
       const rpc = async (method, request) => {
         const response = await page.request.post(new URL(`/api/${method}`, page.url()).href, {
           data: { type: 'client-request', rpcId: randomUUID(), method, payload: { args: { request } } }, timeout: 15000,
@@ -148,7 +140,6 @@ export async function prepareGalleryConversation({ dshRoot, dshHome, spec, publi
     },
     assertNoActions,
     editPanelBeforeAppend, checkPanelAfterAppend,
-
     async verifyComputed({ page, browser, artifactsDir }) {
       return runComputedBrowserChecks({ page, browser, artifactsDir, verifySubmit: async renderedRoot => {
         await renderedRoot.getByRole('button', { name: 'Send computed', exact: true }).click()
@@ -176,7 +167,6 @@ export async function prepareGalleryConversation({ dshRoot, dshHome, spec, publi
       await renderedRoot.getByRole('button', { name: 'Choose One', exact: true }).click({ timeout: 15000 })
       await waitFor(rows => rows.some(row => row.type === 'turn-end' && row.turn === 2), 'Real Choose action and second replay turn')
       await page.getByText(ACK, { exact: true }).waitFor({ state: 'visible', timeout: 15000 })
-
       await page.waitForTimeout(1000)
       const rows = await audit()
       const inputs = users(rows)
@@ -186,8 +176,10 @@ export async function prepareGalleryConversation({ dshRoot, dshHome, spec, publi
       assert.equal(action.message.source.kind, 'user')
       assert.ok(typeof action.message.source.rpcId === 'string' && action.message.source.rpcId.length > 0)
       assert.notEqual(action.message.source.rpcId, initialRequestId)
-      assert.ok(textOf(action).startsWith('[genui-action] gallery-choose-one。'))
-      const payload = JSON.parse(textOf(action).split(' 组件数据: ')[1])
+      const actionText = textOf(action)
+      const fields = actionText.match(/^\[genui-action\] gallery-choose-one(?:。|\.)[^\n]*? (?:组件数据|Component data): (\{.*\})$/u)
+      assert.ok(fields, 'Choose must carry the action ID and a JSON component payload in the active locale')
+      const payload = JSON.parse(fields[1])
       assert.equal(payload.type, 'button')
       assert.equal(payload.label, 'Choose One')
       const assistants = rows.filter(row => row.type === 'assistant-message')

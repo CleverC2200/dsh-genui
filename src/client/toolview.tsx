@@ -8,9 +8,10 @@ import { isRenderableProcess, processGenuiSpec } from './guard.ts'
 import { toolStateKey } from './interaction-store.ts'
 import { applyPanelOperation } from './panel-store.ts'
 import css from './GenuiBlock.module.css'
+import { useT } from './i18n/index.ts'
 
 export function GenuiToolView({ toolName, block, sessionId }: ToolCallViewProps) {
-
+  const t = useT()
   const meta = 'meta' in block ? block.meta : undefined
   const spec = useMemo(() => {
     if (meta === undefined) return null
@@ -18,7 +19,6 @@ export function GenuiToolView({ toolName, block, sessionId }: ToolCallViewProps)
     return isRenderableProcess(processed) ? processed.spec : null
   }, [meta])
   useEffect(() => {
-
     if (spec !== null && spec.items.length > 0) {
       applyPanelOperation(sessionId, {
         sourceId: JSON.stringify(['render_ui', block.callId]),
@@ -38,8 +38,8 @@ export function GenuiToolView({ toolName, block, sessionId }: ToolCallViewProps)
   }
   return (
     <div className={css.tool} data-genui-tool>
-      <ErrorBoundary label="工具卡片">
-        {                                                                             }
+      <ErrorBoundary label={t('tool.card')}>
+        { }
         <ExportableGenuiBlock spec={spec} stateKey={toolStateKey(sessionId, block.callId)} />
       </ErrorBoundary>
     </div>

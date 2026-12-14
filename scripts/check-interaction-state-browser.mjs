@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -136,8 +135,11 @@ try {
   assert.equal(await evaluate("document.querySelector('input').value"), '2026-10-30')
   await send()
   assert.deepEqual(await evaluate('window.genuiInteraction.events[0].payload.fields'), { date: '2026-10-30' })
+
+  await mount([{ type: 'visual', html: '<div id="drawing"></div><script>document.getElementById("drawing").style.height = "74px"</script>' }])
+  await waitFor(`document.querySelector('[data-genui-visual] > iframe')?.style.height === '74px'`, 'sandboxed drawing signaled its rendered height')
   assert.deepEqual(errors, [], 'Browser runtime errors')
-  await writeFile(join(out, 'result.json'), JSON.stringify({ passed: true, cases: ['hover focus and no action', 'click focus', 'Escape and close', 'disabled portal removal', 'editor and date prototype keys', 'year zero', 'expanded date bounds'] }, null, 2) + '\n')
+  await writeFile(join(out, 'result.json'), JSON.stringify({ passed: true, cases: ['hover focus and no action', 'click focus', 'Escape and close', 'disabled portal removal', 'editor and date prototype keys', 'year zero', 'expanded date bounds', 'sandboxed drawing height'] }, null, 2) + '\n')
   console.log('Chromium interaction state checks passed')
 } finally {
   socket?.close()

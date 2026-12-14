@@ -263,7 +263,6 @@ describe('fenceFailures: only fences that would stay a code block', () => {
 
   it.each([
     ['complete JSON', STAT_GROUP],
-    ['trailing tool syntax', `${STAT_GROUP}\n<|tool_calls_begin|>\n{"name":"render_ui",`],
     ['tier-1 repair', REPAIRABLE],
     ['settled tier-2 completion', TIER2_ONLY],
   ])('does not reject a renderable unclosed fence: %s (#288)', (_name, body) => {
@@ -308,7 +307,6 @@ describe('planFenceFeedback: the bounds that prevent a retry storm', () => {
   it('allows a SECOND correction in the same turn, never a third', () => {
     expect(planFenceFeedback({ ...base, correctionsThisTurn: 1, correctionsTurn: 1 })).not.toBeNull()
     expect(planFenceFeedback({ ...base, correctionsThisTurn: 2, correctionsTurn: 1 })).toBeNull()
-
     expect(planFenceFeedback({ ...base, correctionsThisTurn: 2, correctionsTurn: 0 })).not.toBeNull()
   })
 
@@ -331,36 +329,30 @@ describe('planFenceFeedback: the bounds that prevent a retry storm', () => {
 
   it('reminds only after a formal validate call that produced no delivery', () => {
     const idle = { text: '', turn: 2, correctedSpec: new Set<string>(), aborted: false }
-
     expect(planFenceFeedback(idle)).toBeNull()
-
     const plan = planFenceFeedback({ ...idle, validatedThisTurn: true })
     expect(plan).not.toBeNull()
     expect(plan!.kind).toBe('delivery')
     expect(plan!.fingerprints).toEqual([])
     expect(plan!.text).toContain('status=nothing_delivered')
     expect(plan!.text).toContain('本轮尚未产生正式回答')
-
     expect(plan!.text).not.toContain('```')
-
     expect(planFenceFeedback({ ...idle, validatedThisTurn: true, deliveryRemindedTurns: new Set([2]) })).toBeNull()
-
     expect(planFenceFeedback({ ...idle, turn: 3, validatedThisTurn: true, deliveryRemindedTurns: new Set([2]) })).not.toBeNull()
   })
 
   it('says nothing when the turn already delivered something formal', () => {
     const delivered = { text: '', turn: 5, correctedSpec: new Set<string>(), aborted: false, validatedThisTurn: true, deliveredThisTurn: true }
     expect(planFenceFeedback(delivered)).toBeNull()
-
     expect(planFenceFeedback({ ...delivered, deliveredThisTurn: false })).not.toBeNull()
   })
 
   it('has no reasoning input at all: the decision is formal-event only', () => {
-
     const input = { ...base, validatedThisTurn: true }
     expect(Object.keys(input).some(key => key.toLowerCase().includes('reason') || key.toLowerCase().includes('draft'))).toBe(false)
   })
 })
+
 
 describe('the steered correction message', () => {
   it('uses the producer-owned source kind for Session format v4', () => {
@@ -383,7 +375,6 @@ describe('the steered correction message', () => {
       summary: 'genui fence repair requested',
     })
     expect(Object.isFrozen(message)).toBe(true)
-
     expect(text).not.toContain('```')
   })
 
@@ -408,14 +399,16 @@ describe('the steered correction message', () => {
 })
 
 describe('installFenceFeedback wiring', () => {
-  it('does not request a duplicate card for an unclosed renderable reply (#288)', () => {
+  it('requests one boundary correction for unconsumed content, without retry loops (#418)', () => {
     const h = harness()
     h.emitSession(userEvent())
     h.emitSession(assistantEvent(`\`\`\`dsh-ui\n${STAT_GROUP}\n<|tool_calls_begin|>\n{"name":"render_ui",`))
     const agent = { session: { id: 'sess-1', header: { id: 'sess-1', version: 4 } }, steer: h.steer }
     h.boundary({ agent, turn: 4, signal: new AbortController().signal })
     h.boundary({ agent, turn: 4, signal: new AbortController().signal })
-    expect(h.steer).not.toHaveBeenCalled()
+    expect(h.steer).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(h.steer.mock.calls)).toContain('resend_corrected_fence_and_preserved_text')
+    expect(JSON.stringify(h.steer.mock.calls)).toContain('preserve_unconsumed_content=true')
   })
 
   it('keeps stream recovery active and disables same-turn steering when configured off', () => {
@@ -439,13 +432,23 @@ describe('installFenceFeedback wiring', () => {
     expect(h.steer).toHaveBeenCalledTimes(1)
     const message = h.steer.mock.calls[0]![0] as { source: { kind: string } }
     expect(message.source.kind).toBe(FEEDBACK_SOURCE_KIND)
-
     h.boundary({ agent, turn: 4, signal: new AbortController().signal })
     expect(h.steer).toHaveBeenCalledTimes(1)
   })
 
   const toolCallEvent = (name: string, callId?: string): unknown =>
     ({ type: 'tool/call', seq: 4, time: 2, data: callId === undefined ? { name } : { name, callId } }) as unknown as SessionEvent
+  it('asks for a new line when a validated fence starts after prose (#432)', () => {
+    const h = harness()
+    h.emitSession(userEvent())
+    h.emitSession(toolCallEvent('validate_dsh_ui'))
+    h.emitSession(assistantEvent('比较如下。```dsh-ui\n' + STAT_GROUP + '\n```'))
+    const agent = { session: { id: 'sess-1', header: { id: 'sess-1', version: 4 } }, steer: h.steer }
+    h.boundary({ agent, turn: 4, signal: new AbortController().signal })
+    expect(h.steer).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(h.steer.mock.calls)).toContain('required=fence_opening_on_own_line')
+  })
+
   interface ToolResultOptions {
     internal?: boolean
     blockError?: boolean
@@ -504,13 +507,11 @@ describe('installFenceFeedback wiring', () => {
     expect(message.content[0]!.text).toContain('status=nothing_delivered')
     expect(message.content[0]!.text).toContain('本轮尚未产生正式回答')
     expect(message.content[0]!.text).toContain('或明确调用 render_ui')
-
     h.boundary({ agent, turn: 7, signal: new AbortController().signal })
     expect(h.steer).toHaveBeenCalledTimes(1)
   })
 
   it('never lets reasoning content change the decision (only formal events do)', () => {
-
     const drafts = [
       '',
       '```dsh-ui\n{"items":[{"type":"text","content":"候选一"}]}\n```',
@@ -598,10 +599,8 @@ describe('installFenceFeedback wiring', () => {
     h.emitSession(toolCallEvent('validate_dsh_ui'))
     h.emitSession(toolCallEvent('render_ui', 'render-late'))
     const agent = { session: { id: 'sess-1', header: { id: 'sess-1', version: 4 } }, steer: h.steer }
-
     h.boundary({ agent, turn: 6, signal: new AbortController().signal })
     expect(h.steer).not.toHaveBeenCalled()
-
     h.emitSession(toolResultEvent('render-late', { blockError: true }))
     h.boundary({ agent, turn: 6, signal: new AbortController().signal })
     expect(h.steer).toHaveBeenCalledTimes(1)
@@ -610,7 +609,6 @@ describe('installFenceFeedback wiring', () => {
   })
 
   it('does not let synthetic same-turn context messages clear the turn state', () => {
-
     for (const kind of ['tool', 'agent', 'member']) {
       const h = harness()
       h.emitSession(userEvent())
@@ -632,7 +630,6 @@ describe('installFenceFeedback wiring', () => {
     const agent = { session: { id: 'sess-1', header: { id: 'sess-1', version: 4 } }, steer: h.steer }
     h.boundary({ agent, turn: 1, signal: new AbortController().signal })
     expect(h.steer).toHaveBeenCalledTimes(1)
-
     h.emitSession(turnStartEvent(2))
     h.emitSession(userEvent())
     h.emitSession(toolCallEvent('validate_dsh_ui'))
@@ -669,6 +666,8 @@ describe('installFenceFeedback wiring', () => {
     }
     expect(h.steer).toHaveBeenCalledTimes(2)
   })
+
+
 
   it('never steers for a subagent session', () => {
     const h = harness({ parentSession: 'parent-1' })
@@ -835,19 +834,29 @@ describe('GenUI reasoning-only stream recovery', () => {
     { type: 'finish', reason: { kind: 'stop' } },
   ]
 
-  it('rewrites a validated top-level GenUI reasoning-only stop as EMPTY_RESPONSE', async () => {
+  const blankBody: StreamChunk[] = [
+    { type: 'block-start', index: 0, blockType: 'text' },
+    { type: 'text-delta', index: 0, text: ' \n ' },
+    { type: 'block-end', index: 0, block: { type: 'text', text: ' \n ' } },
+    { type: 'finish', reason: { kind: 'stop' } },
+  ]
+
+  it.each([
+    { name: 'reasoning only', stream: reasoningOnly },
+    { name: 'blank text only', stream: blankBody },
+  ])('rewrites a validated top-level GenUI stop with $name as EMPTY_RESPONSE', async ({ stream }) => {
     const h = streamHarness()
     h.emitSession(userEvent() as SessionEvent)
     h.emitSession({ type: 'tool/call', seq: 3, time: 1, data: { name: 'validate_dsh_ui', callId: 'validate-1' } } as unknown as SessionEvent)
-    const chunks = await collectChunks(h.stream(agentRequest(), reasoningOnly))
+    const chunks = await collectChunks(h.stream(agentRequest(), stream))
 
-    expect(chunks.slice(0, -1)).toEqual(reasoningOnly.slice(0, -1))
+    expect(chunks.slice(0, -1)).toEqual(stream.slice(0, -1))
     expect(chunks.at(-1)).toEqual({
       type: 'finish',
       reason: {
         kind: 'error',
         failure: {
-          message: 'GenUI turn completed with reasoning only and no deliverable response',
+          message: 'GenUI turn completed without a deliverable response',
           code: 'EMPTY_RESPONSE',
         },
       },
@@ -1024,7 +1033,6 @@ describe('persisted fence feedback lifecycle', () => {
     try {
       h.startTurn()
       h.validate()
-
       const first = await collectChunks(h.ctx.waterfall('llm/stream', agentRequest({ sessionId: h.session.id }), () => streamChunks([
         { type: 'block-start', index: 0, blockType: 'reasoning' },
         { type: 'reasoning-delta', index: 0, text: 'private reasoning draft' },
@@ -1106,7 +1114,6 @@ describe('persisted fence feedback lifecycle', () => {
 })
 
 describe('reasoning-only 交付提醒进入下一次模型请求', () => {
-
   const reasoningOnlyStream: StreamChunk[] = [
     { type: 'block-start', index: 0, blockType: 'reasoning' },
     { type: 'reasoning-delta', index: 0, text: 'private reasoning draft' },

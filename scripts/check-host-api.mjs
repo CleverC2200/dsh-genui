@@ -38,12 +38,11 @@ try {
   }
   await cp(join(repoRoot, 'src'), join(checkRoot, 'src'), { recursive: true })
   await cp(join(repoRoot, 'tests'), join(checkRoot, 'tests'), { recursive: true })
-
   await cp(join(repoRoot, 'scripts'), join(checkRoot, 'scripts'), { recursive: true })
-
   await mkdir(join(checkRoot, '.github/workflows'), { recursive: true })
   await cp(join(repoRoot, '.github/workflows/ci.yml'), join(checkRoot, '.github/workflows/ci.yml'))
   await cp(join(repoRoot, '.github/workflows/release.yml'), join(checkRoot, '.github/workflows/release.yml'))
+  await cp(join(repoRoot, '.github/workflows/compatibility.yml'), join(checkRoot, '.github/workflows/compatibility.yml'))
 
   const hostRuntimeClosure = [
     'clsx', 'simple-icons', 'shiki', '@shikijs/langs', 'anser', 'diff',
@@ -64,7 +63,6 @@ try {
     assert.equal(installed.version, version, `${name} 必须使用 ${version} 的公开类型`)
   }
   execFileSync('pnpm', ['exec', 'tsc', '-p', 'tsconfig.json'], { cwd: checkRoot, stdio: 'inherit' })
-
   execFileSync('pnpm', ['exec', 'vitest', 'run'], { cwd: checkRoot, stdio: 'inherit' })
   execFileSync('pnpm', ['exec', 'tsdown'], { cwd: checkRoot, stdio: 'inherit' })
   console.log(`${hostRef} API typecheck、全量单元测试与 tsdown build 通过`)
