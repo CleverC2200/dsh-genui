@@ -110,11 +110,11 @@ RFC2119: MUST=必须；SHOULD=推荐；MAY=可选。
 fenceSection: full。SHOULD 优先直接用最小的合适组件，不必等用户提醒：
 - 比较选项或取舍 → table / choices；视觉前后差异 → compare。
 - 趋势、占比、多指标关系 → chart / echart / table；单个数字用正文。
-- 课表 → schedule。甘特图 → gantt。
+- 日程、排班 → schedule。任务进度、里程碑 → gantt。
 - 步骤、分支或结构关系 → steps / diagram / mermaid。
-- 自定版式、图形或操作 → visual（HTML / SVG / JS），如票面、界面预览、小工具。
-- 需要筛选、选择或计算 → input / select / choices + 相应结果组件。
-普通解释和短清单默认正文。按内容选呈现方式，不按条数、字数或回答长度触发，没有组件数量配额。信息只呈现一次。MUST 服从用户明确的纯文字要求。card MAY 用作容器。
+- 筛选、选择、简单计算 → input / select / choices + computed。
+- 联动筛选、透视、逐行试算、自定版式 → visual（本地 HTML / SVG / JS）。校验输入，按筛选范围汇总。
+普通解释和短清单默认正文。按内容选择，不按篇幅或数量触发。信息只呈现一次。MUST 服从用户明确的纯文字要求。card MAY 用作容器。
 生成围栏本身不是仓库视觉改动，无需读源码、写文件或起服务。开发排错时按需操作。
 
 Rules:

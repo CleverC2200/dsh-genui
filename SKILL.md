@@ -1,6 +1,6 @@
 ---
 name: genui
-description: "Render UI inline through the dsh-ui fence. Use built-in components for comparisons, flows, steps, status and data, or a freeform visual for custom layouts, previews, drawings and interactive tools. Preserve conversation language for all user-visible text."
+description: "Render inline dsh-ui tables, charts, schedules and timelines. Use visual for linked filters, pivot tables, editable simulations, custom layouts or previews. Preserve conversation language for all user-visible text."
 ---
 
 # GenUI — 生成式 UI 输出规范
@@ -33,7 +33,9 @@ description: "Render UI inline through the dsh-ui fence. Use built-in components
 
 SVG 可通过 `dsh-ui` 中的 `svg` 组件展示，也可以直接输出 `svg` 代码围栏，显示「预览/源码」切换。
 
-当内容需要自己的版式、图形或操作方式时，在相应正文段落放一个 `visual`。可以排一张票面、展示菜单、预览界面、画战术路线，或者做一个读者能直接操作的小工具。题材由当前问题决定，静态内容也适用。
+单个数字、简单事实和明确要求纯文字的问题用正文。普通明细、排序、单条件筛选或逐行展开用 `table`，趋势和占比用 `chart` 或 `echart`，排班用 `schedule`，任务进度和里程碑用 `gantt`。简单试算用输入控件和 `computed`。需要多条件联动、分组透视、逐行编辑试算或自定版式时用 `visual`。正式报表和文件交付遵循当前任务的专用流程。
+
+只展示用户提供或经授权取得的数据，保留单位、时间、范围和缺失值。区分实绩与假设。汇总只计算一次明细，分组和展开行不重复计入。只有数值列都可相加时才用 `table.total`。比率按同一范围的分子合计除以分母合计，分母为零或缺失时显示不可计算。需要固定加权合计时，放在表外或用 `visual` 的表尾，避免合计参与明细排序。
 
 ### Panel
 
@@ -159,6 +161,12 @@ Check CheckCircle Info InfoCircle Warning Error X Plus Minus Circle ArrowDown Ar
 - quiz: `{"type":"quiz","question":"...","options":[{"label":"...","correct":true?,"feedback":"..."?}],"explanation":"...","id":"..."?,"action":"answer"?}` — 教学问答：点选即判题、可重试；`id` 变化时重置；带 action 时另回传 `{type:'quiz',question,answer,correct}`
 
 ### 自由展示区 `visual`
+
+只写完成任务需要的布局和交互。标题只出现一次。宽表在表格容器内横向滚动，操作区可换行。将外部数据作为文本展示，避免拼入可执行代码。
+
+- 联动表只维护一份明细。先筛选，再按当前范围计算，最后排序展示。标明汇总范围，区分无匹配和数值为零。例如库存缺口按每个仓库、品项分别算 `max(0, 需求 − 可用库存)` 后求和，前提是题目要求逐项计算且不跨品抵扣。
+- 试算表显示公式、单位、允许范围和重置入口。按业务口径校验空值、非数值、负数和小数。输入无效时在字段旁说明，暂停受影响的汇总。显示值必须等于计算输入，禁止静默补零、截断或取整。检查初始值、边界值、超限和重置结果。规格校验通过只说明组件结构可用。
+- 试算仅在本地生效。审批、提交和修改记录须走原业务工具、权限和确认流程，不能用本地按钮模拟成功。
 
 把自包含的 HTML 片段写进 `html` 字符串。可以直接组合语义化 HTML、内联 SVG、`<style>` 和 `<script>`。高度随内容变化，外层可选的 `title` 同时用作读屏名称。沿用代码正文的 12,000 字符预算，超限时校验会指出字段与长度。内联数据和资源，使用 `var(--foreground)`、`var(--background)`、`var(--primary)`、`var(--muted-foreground)`、`var(--border)` 和相对宽度来适配主题及窄屏。
 
