@@ -242,6 +242,16 @@ export interface GenuiPluginConfig {
 }
 
 export function apply(ctx: Context, config?: GenuiPluginConfig): void {
+  const owner = ctx.get('genuiActivation', false) as Context['fiber'] | undefined
+  if (owner) {
+    ctx.on('internal/status', fiber => {
+      if (fiber === owner && !fiber.store && ctx.fiber.uid !== null) {
+        void ctx.fiber.restart().catch(error => ctx.logger.error(error))
+      }
+    })
+    return
+  }
+  ctx.provide('genuiActivation', ctx.fiber)
   installDshGoNative(ctx, config?.fenceSection !== false)
   const renderUiToolEnabled = config?.renderUiTool !== false
   const fenceText = config?.fenceSection === 'minimal' ? GENUI_MINIMAL_SECTION_TEXT : GENUI_SECTION_TEXT
