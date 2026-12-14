@@ -287,6 +287,25 @@ describe('genui:fence section', () => {
     expect(registered.size).toBe(0)
   })
 
+  it('keeps a single prompt and transfers ownership when plugin activations overlap', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SystemPrompt)
+    const first = await ctx.plugin(GenUI)
+    const removed = await ctx.plugin(GenUI, { fenceSection: false })
+    await removed.dispose()
+    const second = await ctx.plugin(GenUI, { fenceSection: 'minimal' })
+    const fences = async () => (await ctx.systemPrompt.assemble({})).sections.filter(section => section.name === 'genui:fence')
+    const initial = await fences()
+    expect(initial).toHaveLength(1)
+    await first.dispose()
+    await second.await()
+    const remaining = await fences()
+    expect(remaining).toHaveLength(1)
+    expect(remaining[0]!.text).not.toBe(initial[0]!.text)
+    await second.dispose()
+    expect(await fences()).toHaveLength(0)
+  })
+
   it('moves model tools when the optional tools service is replaced', async () => {
     const ctx = new Context()
     await ctx.plugin(SystemPrompt)
