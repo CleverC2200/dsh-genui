@@ -20,6 +20,77 @@ export interface Attach {
 
 const R = 8
 
+export const EDGE_LABEL_FONT_SIZE = 8
+export const EDGE_LABEL_LETTER_SPACING = 0.5
+const EDGE_LABEL_HORIZONTAL_PADDING = 4
+const EDGE_LABEL_LATIN_ADVANCE = EDGE_LABEL_FONT_SIZE * 0.6
+const EDGE_LABEL_WIDE_ADVANCE = EDGE_LABEL_FONT_SIZE
+const EDGE_LABEL_SEGMENTER = typeof Intl.Segmenter === 'undefined'
+  ? undefined
+  : new Intl.Segmenter('en', { granularity: 'grapheme' })
+
+export interface EdgeLabelMetrics {
+  textWidth: number
+  boxWidth: number
+}
+
+function isWideCodePoint(codePoint: number): boolean {
+  return (
+    (codePoint >= 0x1100 && codePoint <= 0x11ff)
+    || (codePoint >= 0x2e80 && codePoint <= 0xa4cf)
+    || (codePoint >= 0xac00 && codePoint <= 0xd7af)
+    || (codePoint >= 0xf900 && codePoint <= 0xfaff)
+    || (codePoint >= 0xfe10 && codePoint <= 0xfe6f)
+    || (codePoint >= 0xff01 && codePoint <= 0xff60)
+    || (codePoint >= 0xffe0 && codePoint <= 0xffe6)
+    || (codePoint >= 0x1f000 && codePoint <= 0x1faff)
+    || (codePoint >= 0x20000 && codePoint <= 0x3fffd)
+  )
+}
+
+function graphemes(text: string): string[] {
+  return EDGE_LABEL_SEGMENTER === undefined
+    ? Array.from(text)
+    : Array.from(EDGE_LABEL_SEGMENTER.segment(text), item => item.segment)
+}
+
+function isWide(grapheme: string): boolean {
+  return Array.from(grapheme).some(character => isWideCodePoint(character.codePointAt(0) ?? 0))
+}
+
+export function wrapNodeText(text: string, width: number, fontSize: number, maxLines: number): Array<{ text: string; width: number }> {
+  const lines: Array<{ text: string; width: number }> = []
+  const line: string[] = []
+  let advance = 0
+  const measure = (g: string) => isWide(g) ? fontSize : fontSize * 0.6
+  for (const g of graphemes(text)) {
+    const size = measure(g)
+    if (line.length && advance + size > width) {
+      if (lines.length + 1 === maxLines) {
+        while (line.length && advance + fontSize > width) advance -= measure(line.pop()!)
+        lines.push({ text: line.join('') + '…', width: advance + fontSize })
+        return lines
+      }
+      lines.push({ text: line.join(''), width: advance })
+      line.length = 0
+      advance = 0
+    }
+    line.push(g)
+    advance += size
+  }
+  if (line.length) lines.push({ text: line.join(''), width: advance })
+  return lines
+}
+
+export function edgeLabelMetrics(label: string): EdgeLabelMetrics {
+  const advances = graphemes(label).map(g => isWide(g) ? EDGE_LABEL_WIDE_ADVANCE : EDGE_LABEL_LATIN_ADVANCE)
+  const textWidth = Math.round((
+    advances.reduce((sum, advance) => sum + advance, 0)
+    + Math.max(0, advances.length - 1) * EDGE_LABEL_LETTER_SPACING
+  ) * 100) / 100
+  return { textWidth, boxWidth: textWidth + EDGE_LABEL_HORIZONTAL_PADDING * 2 }
+}
+
 function centerOf(b: Box): Point {
   return { x: b.x + b.w / 2, y: b.y + b.h / 2 }
 }
@@ -33,10 +104,35 @@ export function attachPoint(box: Box, toward: Box, prefer: Port | undefined): At
   if (prefer === 'right') return { x: box.x + box.w, y: box.y + box.h / 2, port: 'right' }
   if (prefer === 'top') return { x: box.x + box.w / 2, y: box.y, port: 'top' }
   if (prefer === 'bottom') return { x: box.x + box.w / 2, y: box.y + box.h, port: 'bottom' }
+
+  const horizSeparated = toward.x >= box.x + box.w || box.x >= toward.x + toward.w
+  const vertSeparated = toward.y >= box.y + box.h || box.y >= toward.y + toward.h
+
   const c = centerOf(box)
   const t = centerOf(toward)
   const dx = t.x - c.x
   const dy = t.y - c.y
+
+  if (vertSeparated && !horizSeparated) {
+    return dy >= 0
+      ? { x: box.x + box.w / 2, y: box.y + box.h, port: 'bottom' }
+      : { x: box.x + box.w / 2, y: box.y, port: 'top' }
+  }
+  if (horizSeparated && !vertSeparated) {
+    return dx >= 0
+      ? { x: box.x + box.w, y: box.y + box.h / 2, port: 'right' }
+      : { x: box.x, y: box.y + box.h / 2, port: 'left' }
+  }
+  if (vertSeparated && horizSeparated) {
+    if (Math.abs(dx) > Math.abs(dy) * 1.8) {
+      return dx >= 0
+        ? { x: box.x + box.w, y: box.y + box.h / 2, port: 'right' }
+        : { x: box.x, y: box.y + box.h / 2, port: 'left' }
+    }
+    return dy >= 0
+      ? { x: box.x + box.w / 2, y: box.y + box.h, port: 'bottom' }
+      : { x: box.x + box.w / 2, y: box.y, port: 'top' }
+  }
   if (Math.abs(dx) >= Math.abs(dy)) {
     return dx >= 0
       ? { x: box.x + box.w, y: box.y + box.h / 2, port: 'right' }
@@ -48,30 +144,7 @@ export function attachPoint(box: Box, toward: Box, prefer: Port | undefined): At
 }
 
 export function orthogonalPath(a: Attach, b: Attach): string {
-  if (a.x === b.x) return `M ${a.x} ${a.y} L ${b.x} ${b.y}`
-  if (a.y === b.y) return `M ${a.x} ${a.y} L ${b.x} ${b.y}`
-
-  const horizA = a.port === 'left' || a.port === 'right'
-  const horizB = b.port === 'left' || b.port === 'right'
-
-  if (horizA && horizB) {
-    const midX = (a.x + b.x) / 2
-    const dirA = a.port === 'right' ? 1 : -1
-    return `M ${a.x} ${a.y} H ${midX - dirA * R} Q ${midX} ${a.y} ${midX} ${a.y + R} V ${b.y - R} Q ${midX} ${b.y} ${midX + R} ${b.y} H ${b.x}`
-  }
-
-  if (!horizA && !horizB) {
-    const midY = (a.y + b.y) / 2
-    const dirA = a.port === 'bottom' ? 1 : -1
-    return `M ${a.x} ${a.y} V ${midY - dirA * R} Q ${a.x} ${midY} ${a.x + R} ${midY} H ${b.x - R} Q ${b.x} ${midY} ${b.x} ${midY + R} V ${b.y}`
-  }
-
-  if (horizA) {
-    const dirA = a.port === 'right' ? 1 : -1
-    return `M ${a.x} ${a.y} H ${a.x + dirA * R * 2} Q ${a.x + dirA * R * 2} ${a.y} ${a.x + dirA * R * 2} ${b.y} V ${b.y} H ${b.x}`
-  }
-  const dirA = a.port === 'bottom' ? 1 : -1
-  return `M ${a.x} ${a.y} V ${a.y + dirA * R * 2} Q ${a.x} ${a.y + dirA * R * 2} ${b.x} ${a.y + dirA * R * 2} H ${b.x} V ${b.y}`
+  return roundedPath(orthogonalPoints(a, b))
 }
 
 export function routeEdge(from: Box, to: Box, opts?: { fromPort?: Port; toPort?: Port }): { d: string; a: Attach; b: Attach } {
@@ -106,4 +179,134 @@ export function bridgePath(cx: number, cy: number, horizontal: boolean): string 
   return horizontal
     ? `M ${cx - 8} ${cy} a 8,8 0 0,1 16,0`
     : `M ${cx} ${cy - 8} a 8,8 0 0,0 0,16`
+}
+
+function orthogonalPoints(a: Attach, b: Attach): Point[] {
+  if (a.x === b.x || a.y === b.y) return [{ x: a.x, y: a.y }, { x: b.x, y: b.y }]
+  const horizA = a.port === 'left' || a.port === 'right'
+  const horizB = b.port === 'left' || b.port === 'right'
+  if (horizA && horizB) {
+    const midX = (a.x + b.x) / 2
+    return [{ x: a.x, y: a.y }, { x: midX, y: a.y }, { x: midX, y: b.y }, { x: b.x, y: b.y }]
+  }
+  if (!horizA && !horizB) {
+    const midY = (a.y + b.y) / 2
+    return [{ x: a.x, y: a.y }, { x: a.x, y: midY }, { x: b.x, y: midY }, { x: b.x, y: b.y }]
+  }
+  if (horizA) return [{ x: a.x, y: a.y }, { x: b.x, y: a.y }, { x: b.x, y: b.y }]
+  return [{ x: a.x, y: a.y }, { x: a.x, y: b.y }, { x: b.x, y: b.y }]
+}
+
+function segmentHitsBox(p1: Point, p2: Point, box: Box, pad = 2): boolean {
+  const minX = Math.min(p1.x, p2.x)
+  const maxX = Math.max(p1.x, p2.x)
+  const minY = Math.min(p1.y, p2.y)
+  const maxY = Math.max(p1.y, p2.y)
+  return (
+    maxX > box.x - pad
+    && minX < box.x + box.w + pad
+    && maxY > box.y - pad
+    && minY < box.y + box.h + pad
+  )
+}
+
+const PORTS: Port[] = ['right', 'bottom', 'left', 'top']
+
+function distance(a: Point, b: Point): number {
+  return Math.abs(b.x - a.x) + Math.abs(b.y - a.y)
+}
+
+function roundedPath(points: Point[]): string {
+  const first = points[0]!
+  const last = points[points.length - 1]!
+  if (points.length === 2) return `M ${first.x} ${first.y} L ${last.x} ${last.y}`
+  let d = `M ${first.x} ${first.y}`
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i]!
+    const before = points[i - 1]!
+    const after = points[i + 1]
+    const r = after ? Math.min(R, distance(before, p) / 2, distance(p, after) / 2) : 0
+    d += p.x === before.x ? ` V ${p.y - Math.sign(p.y - before.y) * r}` : ` H ${p.x - Math.sign(p.x - before.x) * r}`
+    if (after) d += ` Q ${p.x} ${p.y} ${p.x + Math.sign(after.x - p.x) * r} ${p.y + Math.sign(after.y - p.y) * r}`
+  }
+  return d
+}
+
+export function detourAroundNodes(from: Box, to: Box, obstacles: Box[]): Point[] | undefined {
+  const a = attachPoint(from, to, undefined)
+  const b = attachPoint(to, from, undefined)
+  const direct = orthogonalPoints(a, b)
+  const blocked = direct.some((p, i) => i > 0 && obstacles.some(box => segmentHitsBox(direct[i - 1]!, p, box)))
+  if (from !== to && !blocked) return undefined
+
+  const boxes = [from, to, ...obstacles]
+  const channel = R * 2
+  const xs = [...new Set(boxes.flatMap(box => [box.x - channel, box.x + box.w / 2, box.x + box.w + channel]))]
+    .filter(x => x >= 0).sort((x, y) => x - y)
+  const ys = [...new Set(boxes.flatMap(box => [box.y - channel, box.y + box.h / 2, box.y + box.h + channel]))]
+    .filter(y => y >= 0).sort((x, y) => x - y)
+  const gridPoint = (id: number): Point => ({ x: xs[id % xs.length]!, y: ys[Math.floor(id / xs.length)]! })
+  const exits = (box: Box, other: Box) => PORTS.flatMap(port => {
+    const at = attachPoint(box, other, port)
+    const outside = { x: at.x + (port === 'left' ? -channel : port === 'right' ? channel : 0),
+      y: at.y + (port === 'top' ? -channel : port === 'bottom' ? channel : 0) }
+    if (outside.x < 0 || outside.y < 0 || boxes.some(n => n !== box && segmentHitsBox(at, outside, n))) return []
+    return [{ at, id: ys.indexOf(outside.y) * xs.length + xs.indexOf(outside.x), horizontal: at.y === outside.y }]
+  })
+  const starts = exits(from, to)
+  if (from === to) starts.splice(1)
+  const ends = new Map(exits(to, from)
+    .filter(exit => from !== to || exit.id !== starts[0]?.id)
+    .map(exit => [exit.id, exit.at]))
+  if (!ends.size) return undefined
+
+  interface Step { id: number; horizontal: boolean; cost: number; start: Point; previous?: Step }
+  const queue: Step[] = starts.map(exit => ({ id: exit.id, horizontal: exit.horizontal, cost: 0, start: exit.at }))
+  const best = new Map(queue.map(step => [step.id * 2 + Number(step.horizontal), step.cost]))
+  const visited = new Set<number>()
+  while (queue.length) {
+    queue.sort((x, y) => y.cost - x.cost)
+    const step = queue.pop()!
+    const key = step.id * 2 + Number(step.horizontal)
+    if (visited.has(key)) continue
+    visited.add(key)
+    const point = gridPoint(step.id)
+    const end = ends.get(step.id)
+    if (end) {
+      const reverse: Point[] = [end]
+      for (let at: Step | undefined = step; at; at = at.previous) reverse.push(gridPoint(at.id))
+      reverse.push(step.start)
+      const path = reverse.reverse()
+      return path.filter((p, i) => {
+        const before = path[i - 1], after = path[i + 1]
+        return !before || !after || !(before.x === p.x && p.x === after.x || before.y === p.y && p.y === after.y)
+      })
+    }
+    const x = step.id % xs.length
+    const y = Math.floor(step.id / xs.length)
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nx = x + dx, ny = y + dy
+      if (xs[nx] === undefined || ys[ny] === undefined) continue
+      const id = ny * xs.length + nx
+      const horizontal = dx !== 0
+      const key = id * 2 + Number(horizontal)
+      if (visited.has(key)) continue
+      const next = gridPoint(id)
+      const cost = step.cost + distance(point, next) + (horizontal === step.horizontal ? 0 : channel)
+      if (cost >= (best.get(key) ?? Infinity)) continue
+      if (boxes.some(box => segmentHitsBox(point, next, box, R))) continue
+      best.set(key, cost)
+      queue.push({ id, horizontal, start: step.start, previous: step, cost })
+    }
+  }
+  return undefined
+}
+
+export function drawDetour(points: Point[]): { d: string; labelCx: number; labelCy: number } {
+  let longest = 1
+  for (let i = 2; i < points.length; i++) {
+    if (distance(points[i - 1]!, points[i]!) > distance(points[longest - 1]!, points[longest]!)) longest = i
+  }
+  const a = points[longest - 1]!, b = points[longest]!
+  return { d: roundedPath(points), labelCx: (a.x + b.x) / 2, labelCy: (a.y + b.y) / 2 }
 }

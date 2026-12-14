@@ -56,22 +56,18 @@ describe('GenUI table overflow', () => {
     expect(table).not.toBeNull()
     const wrapper = table?.parentElement
     expect(wrapper).not.toBeNull()
-
     expect(wrapper?.tagName).toBe('DIV')
     expect(container.textContent).toContain('Subagent Tree')
   })
 
   it('tableWrap rule scrolls horizontally instead of clipping', () => {
-
     const css = readFileSync(join(process.cwd(), 'src/client/GenuiBlock.module.css'), 'utf8')
     const match = /\.tableWrap\s*\{([^}]*)\}/.exec(css)
     expect(match, 'tableWrap rule must exist').not.toBeNull()
     const rule = match![1]!
     expect(rule).toContain('overflow-x: auto')
     expect(rule).toContain('overscroll-behavior-x: contain')
-
     expect(rule).not.toContain('overflow: hidden')
-
     expect(rule).toContain('min-width: 0')
     expect(rule).toContain('max-width: 100%')
   })
@@ -83,16 +79,18 @@ describe('GenUI table overflow', () => {
     expect(restingRule?.[1] ?? '').not.toMatch(/\btransition\s*:/)
   })
 
-  it('releases the reveal transform after animation', () => {
+  it('keeps reveal content visible when its entrance animation is deferred (issue #442)', () => {
     const css = readFileSync(join(process.cwd(), 'src/client/GenuiBlock.module.css'), 'utf8')
-    const match = /\.reveal\s*\{([^}]*)\}/.exec(css)
-    expect(match, 'reveal rule must exist').not.toBeNull()
-    expect(match![1]).toContain('backwards')
-    expect(match![1]).not.toContain('both')
+    const rule = /\.reveal\s*\{([^}]*)\}/.exec(css)
+    expect(rule, 'reveal rule must exist').not.toBeNull()
+    expect(rule![1]).not.toMatch(/\bbackwards\b/)
+    const frames = /@keyframes genuiReveal\s*\{([\s\S]*?)\n\}/.exec(css)
+    expect(frames, 'genuiReveal keyframes must exist').not.toBeNull()
+    expect(frames![1]).toMatch(/transform:\s*translateY\(/)
+    expect(frames![1]).not.toMatch(/opacity\s*:/)
   })
 
   it('no animation pins a transform past its end', () => {
-
     const css = readFileSync(join(process.cwd(), 'src/client/GenuiBlock.module.css'), 'utf8')
     const animations = [...css.matchAll(/animation:\s*([^;]+);/g)].map(m => m[1]!)
     expect(animations.length).toBeGreaterThan(0)

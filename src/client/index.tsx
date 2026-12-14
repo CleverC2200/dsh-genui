@@ -28,6 +28,33 @@ export function prefetchGenuiAssets(): void {
   }
 }
 
+export const FENCE_MOUNTED_EVENT = 'genui:fence-mounted'
+
+export function prefetchOnFirstFence(): () => void {
+  if (typeof document === 'undefined') return () => {}
+  let cancelIdle: (() => void) | undefined
+  const onMounted = (): void => {
+    document.removeEventListener(FENCE_MOUNTED_EVENT, onMounted)
+    const run = (): void => { cancelIdle = undefined; prefetchGenuiAssets() }
+    const w = window as unknown as {
+      requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number
+      cancelIdleCallback?: (id: number) => void
+    }
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(run, { timeout: 4000 })
+      cancelIdle = () => w.cancelIdleCallback?.(id)
+    } else {
+      const id = setTimeout(run, 1500)
+      cancelIdle = () => clearTimeout(id)
+    }
+  }
+  document.addEventListener(FENCE_MOUNTED_EVENT, onMounted)
+  return () => {
+    document.removeEventListener(FENCE_MOUNTED_EVENT, onMounted)
+    cancelIdle?.()
+  }
+}
+
 function panelActionSend(ctx: Context, sessionId: SessionId): GenuiPanelInjected {
   const scoped = ctx.sessions.scope(sessionId)
   const conversation = scoped?.get('conversation') as IConversation | undefined
@@ -39,12 +66,10 @@ function panelActionSend(ctx: Context, sessionId: SessionId): GenuiPanelInjected
         ? ''
         : t('action.payload', { json: JSON.stringify(payload) })
       void conversation.send(t('action.panel', { action, payload: payloadText })).catch((err: unknown) => {
-
         console.warn(`[genui] 面板动作 "${action}" 发送失败（session ${sessionId}）：`, err instanceof Error ? err.message : String(err))
       })
     },
     insertTemplate: (text) => {
-
       const input = (conversation as unknown as {
         input?: { for?(actx: unknown): { setDraft(text: string): void } | undefined }
       } | undefined)?.input?.for?.(scoped)
@@ -58,7 +83,6 @@ function sendPanelInstruction(ctx: Context, sessionId: SessionId, instruction: s
   const conversation = scoped?.get('conversation') as IConversation | undefined
   if (conversation === undefined) return
   void conversation.send(`用户执行了 /panel 并请求：${instruction}。请只输出一个 panel:true 的 dsh-ui 围栏来更新会话面板，内容按请求定制；回复文本至多一行 10 字以内的确认（如"已更新"），不要解释、不要普通围栏。`).catch((err: unknown) => {
-
     console.warn(`[genui] /panel 指令发送失败（session ${sessionId}）：`, err instanceof Error ? err.message : String(err))
   })
 }
@@ -71,32 +95,25 @@ function sendInlineGenuiAction(ctx: Context, sessionId: SessionId, action: strin
     ? ''
     : t('action.payload', { json: JSON.stringify(payload) })
   void conversation.send(t('action.inline', { action, payload: payloadText })).catch(() => {
-
   })
 }
 
 export function apply(ctx: Context): () => void {
-
   ctx.inject(['genuiSidechat'], scope => {
     scope.effect(() => installSidechatAdapter(scope.get('genuiSidechat') as Partial<SidechatSurfaceService> | undefined), 'genui: host sidechat surface')
   })
-
   ctx.inject(['betterSidebar'], scope => {
     scope.effect(() => installSidechatAdapter(scope.get('betterSidebar') as Partial<SidechatSurfaceService> | undefined), 'genui: sidechat surface')
   })
-
   const localeDispose = bridgeHostLocale(ctx)
   const fileLinkAvailability = createFileLinkAvailability(ctx as unknown as FileLinkCordisContext)
   console.info('[genui] client active; fence-channel=dom')
   const disposers: Array<() => void> = [
     localeDispose,
+    prefetchOnFirstFence(),
     installDomFenceRenderer(ctx, (sessionId, action, payload) => sendInlineGenuiAction(ctx, sessionId, action, payload), fileLinkAvailability),
   ]
-
-  prefetchGenuiAssets()
-
   disposers.push(mountAchievementToasts())
-
   disposers.push(ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
     name: 'tool.call.toolview',
     key: 'render_ui',
@@ -107,7 +124,6 @@ export function apply(ctx: Context): () => void {
     false,
     createElement(GenuiToolView, props),
   ))))
-
   disposers.push(ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
     name: 'conversation.input.dock',
     id: 'genui-panel',
@@ -117,7 +133,6 @@ export function apply(ctx: Context): () => void {
       fileLinkContext: { ctx: ctx as unknown as FileLinkCordisContext, availability: fileLinkAvailability },
     }),
   }, GenuiPanel)))
-
   ctx.inject(['inputTriggers'], (scope) => {
     const slash = scope.get('inputTriggers') as InputTriggerServiceContract | undefined
     if (slash === undefined) return

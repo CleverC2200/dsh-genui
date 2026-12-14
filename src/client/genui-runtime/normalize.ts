@@ -44,7 +44,6 @@ function statMetricsOf(
     const entry = entries[index]
     const metric = record(entry)
     if (metric === undefined) return null
-
     if (isNode(entry)) {
       metrics.push(normalizeChild(entry, `${path}.items[${index}]`))
       continue
@@ -106,7 +105,8 @@ function normalizeRecordTree(
   warnings: GenuiDiagnostic[],
 ): unknown {
   if (Array.isArray(value)) {
-    return value.map((entry, index) => normalizeRecordTree(entry, definition, `${at}[${index}]`, type, warnings))
+    return value.map((entry, index) => Array.isArray(entry)
+      ? entry : normalizeRecordTree(entry, definition, `${at}[${index}]`, type, warnings))
   }
   const holder = record(value)
   if (holder === undefined) return value
@@ -133,26 +133,27 @@ function normalizeRecordTree(
   return out
 }
 
-function defaultFileTreeDirectories(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(defaultFileTreeDirectories)
+function defaultFileTreeDirectories(value: unknown, depth = 0): unknown {
+  if (depth > GENUI_LIMITS.maxTreeDepth) return value
+  if (Array.isArray(value)) return value.map(entry => Array.isArray(entry)
+    ? entry : defaultFileTreeDirectories(entry, depth))
   const holder = record(value)
   if (holder === undefined) return value
   const out = { ...holder }
   if (out.type === undefined && Array.isArray(out.children)) out.type = 'dir'
-  if (out.children !== undefined) out.children = defaultFileTreeDirectories(out.children)
+  if (out.children !== undefined) out.children = defaultFileTreeDirectories(out.children, depth + 1)
   return out
 }
 
-function normalizeNode(value: unknown, path: string, warnings: GenuiDiagnostic[]): unknown {
+function normalizeNode(value: unknown, path: string, warnings: GenuiDiagnostic[], depth = 0): unknown {
+  if (depth > GENUI_LIMITS.maxDepth) return value
   const type = nodeTypeOf(value)
   const candidate = record(value)
   if (type === undefined || candidate === undefined) return value
   const node = typeof candidate.type === 'string' ? candidate : { ...candidate, type }
   const definition = getComponentSchema(type)
-
   if (definition === undefined) return node
   const out = normalizeAliasFields(node, path, type, warnings)
-
   for (const [field, nested] of Object.entries(definition.nested)) {
     if (out[field] === undefined) continue
     const nestedValue = out[field]
@@ -170,7 +171,7 @@ function normalizeNode(value: unknown, path: string, warnings: GenuiDiagnostic[]
       out[field] = normalizeRecordTree(nestedValue, nested, `${path}.${field}`, type, warnings)
     }
   }
-  const normalizeNodeValue = (child: unknown, childPath: string): unknown => normalizeNode(child, childPath, warnings)
+  const normalizeNodeValue = (child: unknown, childPath: string): unknown => normalizeNode(child, childPath, warnings, depth + 1)
   const normalizeNodeArray = (children: unknown, childPath: string): unknown => Array.isArray(children)
     ? children.map((child, index) => normalizeNodeValue(child, `${childPath}[${index}]`))
     : children
@@ -180,7 +181,6 @@ function normalizeNode(value: unknown, path: string, warnings: GenuiDiagnostic[]
   }
 
   if (type === 'stat' && Array.isArray(out.items) && out.label === undefined && out.value === undefined) {
-
     const metrics = statMetricsOf(out.items, path, normalizeNodeValue)
     if (metrics !== null) {
       warnings.push({
@@ -208,7 +208,6 @@ function normalizeNode(value: unknown, path: string, warnings: GenuiDiagnostic[]
       }
     }
   } else if (type === 'list' && Array.isArray(out.items)) {
-
     out.items = out.items.map((child, index) => {
       if (isNode(child)) return normalizeNodeValue(child, `${path}.items[${index}]`)
       if (Array.isArray(child) && child.length === 1 && typeof child[0] === 'string') return child[0]
@@ -236,7 +235,6 @@ function normalizeNode(value: unknown, path: string, warnings: GenuiDiagnostic[]
       return normalizedHolder
     })
   } else if (type === 'keyvalue' && Array.isArray(out.pairs)) {
-
     if (out.pairs.length > 0 && out.pairs.every(pair => Array.isArray(pair))) {
       out.pairs = out.pairs.map(pair => {
         const cells = pair as unknown[]
@@ -290,7 +288,6 @@ function normalizeNode(value: unknown, path: string, warnings: GenuiDiagnostic[]
 export function normalizeGenuiSpec(value: unknown): { value: unknown; warnings: GenuiDiagnostic[] } {
   const warnings: GenuiDiagnostic[] = []
   if (typeof value === 'string') {
-
     try {
       const decoded: unknown = JSON.parse(value)
       if (record(decoded) !== undefined || Array.isArray(decoded)) {
@@ -302,11 +299,9 @@ export function normalizeGenuiSpec(value: unknown): { value: unknown; warnings: 
         })
       }
     } catch {
-
     }
   }
   if (Array.isArray(value) && value.length > 0) {
-
     value = { items: value }
     warnings.push({
       kind: 'alias',
@@ -317,7 +312,6 @@ export function normalizeGenuiSpec(value: unknown): { value: unknown; warnings: 
   const root = record(value)
   if (root === undefined) return { value, warnings }
   const out = { ...root }
-
   if (isComponentRoot(out)) {
     return { value: normalizeNode(out, 'spec', warnings), warnings }
   }

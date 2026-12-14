@@ -15,7 +15,7 @@ export type SkeletonShape =
 
 const SHAPE_BY_TYPE: Readonly<Record<string, SkeletonShape>> = {
   card: 'card', accordion: 'card', tabs: 'card', col: 'card', row: 'card',
-  table: 'table',
+  table: 'table', schedule: 'table', gantt: 'table',
   chart: 'chart', echart: 'chart', plot: 'chart', sparkline: 'chart',
   list: 'list', steps: 'list', timeline: 'list', 'file-tree': 'list', keyvalue: 'list',
   stat: 'stat', progress: 'stat', badge: 'stat',
@@ -27,13 +27,12 @@ const SHAPE_BY_TYPE: Readonly<Record<string, SkeletonShape>> = {
   'date-picker': 'keyvalue', 'segmented-control': 'control',
   checkbox: 'keyvalue', radio: 'keyvalue', switch: 'keyvalue', submit: 'keyvalue',
   choices: 'list', quiz: 'list', compare: 'media',
-
   button: 'control', link: 'control', icon: 'control', avatar: 'control', popover: 'control',
   arrow: 'control', breadcrumb: 'control', copy: 'control',
-
   divider: 'rule', spacer: 'rule',
-  hero: 'media', carousel: 'media', map: 'media', svg: 'media',
+  hero: 'media', carousel: 'media', map: 'media', svg: 'media', visual: 'media',
   blocks: 'card', grid: 'card', 'entity-card': 'card',
+  'x-post': 'card', 'linkedin-post': 'card',
 }
 
 function firstType(raw: string): string | undefined {
@@ -48,11 +47,8 @@ function firstTitle(raw: string): string | undefined {
 }
 
 export interface SkeletonDetail {
-
   columns?: number
-
   chartKind?: string
-
   lines?: number
 }
 
@@ -75,7 +71,6 @@ function columnCount(raw: string): number | undefined {
     if (ch === '"') inString = true
     else if (ch === ']') break
   }
-
   return count === 0 ? undefined : Math.min(count, 8)
 }
 
@@ -115,7 +110,6 @@ export function inferSkeleton(raw: string): {
     const lines = lineEstimate(raw)
     if (lines !== undefined) detail.lines = lines
   }
-
   const result: ReturnType<typeof inferSkeleton> = { shape, ...detail }
   const title = firstTitle(raw)
   if (title !== undefined) result.title = title

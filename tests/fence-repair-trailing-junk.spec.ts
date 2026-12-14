@@ -6,7 +6,6 @@ const QUOTES_AND_JUNK = "{\"gap\": 8, \"items\": [{\"pairs\": [{\"key\": \"① �
 
 describe('tier-2: trailing junk after a complete root value', () => {
   it('repairs the real sample instead of dropping every repair', () => {
-
     expect(repairFenceJson(QUOTES_AND_JUNK)).toBeNull()
 
     const completed = completeFenceJson(QUOTES_AND_JUNK)
@@ -14,30 +13,27 @@ describe('tier-2: trailing junk after a complete root value', () => {
     const value = JSON.parse(completed!.text) as { title?: string; items?: unknown[] }
     expect(value.title).toContain('两张落库卡完成')
     expect(value.items).toHaveLength(1)
-
     expect(completed!.text).not.toContain('</p>')
     expect(completed!.text).toContain('并覆盖\\"不带开关')
   })
 
-  it('settled resolution renders it; streaming resolution does not', () => {
-
-    expect(resolveFence(QUOTES_AND_JUNK, { settled: true }).spec).not.toBeNull()
+  it('keeps the source visible instead of silently discarding the tail', () => {
+    expect(resolveFence(QUOTES_AND_JUNK, { settled: true }).spec).toBeNull()
+    expect(resolveFence(QUOTES_AND_JUNK, { settled: true }).unconsumedText).toBe('</p>')
     expect(resolveFence(QUOTES_AND_JUNK, { settled: false }).spec).toBeNull()
   })
 
-  it('trims arbitrary trailing prose, not just an HTML tag', () => {
+  it('returns trailing prose separately so callers cannot silently discard it', () => {
     const raw = '{"items":[{"type":"text","content":"好"}],"title":"尾随文字"}这是一句解释。'
     const completed = completeFenceJson(raw)
     expect(completed).not.toBeNull()
+    expect(completed!.unconsumedText).toBe('这是一句解释。')
     expect(JSON.parse(completed!.text)).toEqual({ items: [{ type: 'text', content: '好' }], title: '尾随文字' })
   })
 
   it('still refuses when the root itself is invalid', () => {
-
     expect(completeFenceJson('这不是 JSON，只是一句话')).toBeNull()
-
     expect(completeFenceJson('{"items": [broken} </p>')).toBeNull()
-
     const truncated = completeFenceJson('{"items":[{"type":"text","content":"好"}]')
     expect(truncated).not.toBeNull()
     expect(JSON.parse(truncated!.text)).toEqual({ items: [{ type: 'text', content: '好' }] })

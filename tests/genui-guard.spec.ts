@@ -45,7 +45,6 @@ describe('repairGenuiSpec: single-component roots', () => {
   it('wraps a bare component root into a col (documented fence vocabulary)', () => {
     const spec = repairGenuiSpec({ type: 'callout', tone: 'info', title: '核心观察', content: '你好' })
     expect(spec).not.toBeNull()
-
     expect(spec?.items).toHaveLength(1)
     expect((spec?.items[0] as { type: string }).type).toBe('callout')
     expect(isGenuiSpec(spec)).toBe(true)
@@ -80,7 +79,6 @@ describe('validateGenuiSpec / parseGenuiSpec: single-component roots', () => {
 
   it('parseGenuiSpec wraps a single-component fence body', () => {
     const spec = parseGenuiSpec(JSON.stringify({ type: 'keyvalue', pairs: [{ key: 'a', value: 'b' }] }))
-
     expect(spec?.type).toBeUndefined()
     expect(spec?.items).toHaveLength(1)
     expect((spec?.items[0] as { type: string }).type).toBe('keyvalue')
@@ -108,7 +106,6 @@ describe('repairGenuiSpec: node-level healing', () => {
   })
 
   it('normalizes object-array options into strings (select/radio)', () => {
-
     const spec = repairGenuiSpec({ items: [
       { type: 'radio', label: 'Q', group: 'q', options: [
         { label: '甲方案', description: '说明' },
@@ -216,8 +213,82 @@ describe('repairGenuiSpec: node-level healing', () => {
       cur = items?.[0]
       depth += 1
     }
-
     expect(depth).toBe(GENUI_LIMITS.maxDepth + 1)
+  })
+
+  it('drops a json node whose value nests past the renderer limit', () => {
+    const nest = (depth: number): unknown => {
+      let value: unknown = 'leaf'
+      for (let i = 0; i < depth; i++) value = { level: value }
+      return value
+    }
+    const pathological = processGenuiSpec({ items: [{ type: 'json', value: nest(5000) }] })
+    expect(() => JSON.stringify(pathological.spec)).not.toThrow()
+    expect(pathological.errors.some(error => error.includes(`exceeds JSON limit ${GENUI_LIMITS.maxJsonDepth}`))).toBe(true)
+    expect(pathological.renderedNativeCount).toBe(0)
+
+    const atLimit = nest(GENUI_LIMITS.maxJsonDepth)
+    const accepted = processGenuiSpec({ items: [{ type: 'json', value: atLimit }] })
+    expect(accepted.errors).toEqual([])
+    expect(accepted.spec?.items[0]).toEqual({ type: 'json', value: atLimit })
+  })
+
+  it('rejects an over-deep json value in direct validation and repair', () => {
+    const tooDeep = (() => {
+      let value: unknown = 1
+      for (let i = 0; i <= GENUI_LIMITS.maxJsonDepth; i++) value = { a: value }
+      return value
+    })()
+    expect(validateGenuiSpec({ items: [{ type: 'json', value: tooDeep }] })).toEqual({
+      ok: false,
+      errors: [`items[0].value nesting depth exceeds JSON limit ${GENUI_LIMITS.maxJsonDepth}; flatten or split the value`],
+    })
+    expect(repairGenuiSpec({ items: [{ type: 'json', value: tooDeep }] })).toEqual({ items: [] })
+    const shallow = { name: 'dsh', tags: ['a', 'b'], nested: { ok: true } }
+    expect(repairGenuiSpec({ items: [{ type: 'json', value: shallow }] })).toEqual({ items: [{ type: 'json', value: shallow }] })
+  })
+
+  it('drops an over-deep object option instead of stringifying it', () => {
+    const junk = (() => {
+      let value: unknown = 1
+      for (let i = 0; i < 5000; i++) value = { a: value }
+      return value
+    })()
+    expect(() => processGenuiSpec({ items: [{ type: 'select', options: ['a', junk, 'b'] }] })).not.toThrow()
+    const processed = processGenuiSpec({ items: [{ type: 'select', options: ['a', junk, 'b'] }] })
+    expect(processed.errors).toEqual([])
+    expect(processed.spec?.items[0]).toEqual({ type: 'select', options: ['a', 'b'] })
+    expect(processGenuiSpec({ items: [{ type: 'select', options: [{ label: 'A' }] }] }).spec?.items[0])
+      .toEqual({ type: 'select', options: ['A'] })
+  })
+
+  it.each(['select', 'radio'] as const)('preserves option identity after dropping a deep object: %s', type => {
+    let deep: unknown = 'leaf'
+    for (let i = 0; i <= GENUI_LIMITS.maxJsonDepth; i++) deep = { a: deep }
+    for (const selected of [0, 2, 3]) {
+      const result = processGenuiSpec({ items: [{
+        type, options: ['A', deep, 'C', 'D'], selected,
+        ...(type === 'radio' ? { answer: selected } : {}),
+      }] })
+      const index = selected === 0 ? 0 : selected - 1
+      expect(result.spec?.items[0]).toEqual({
+        type, options: ['A', 'C', 'D'], selected: index,
+        ...(type === 'radio' ? { answer: index } : {}),
+      })
+    }
+    const removed = processGenuiSpec({ items: [{
+      type, options: ['A', deep, 'C'], selected: 1,
+      ...(type === 'radio' ? { answer: 1 } : {}),
+    }] })
+    expect(removed.spec?.items[0]).toEqual({ type, options: ['A', 'C'] })
+  })
+
+  it('does not retarget a capped option or change a label-based radio answer', () => {
+    const options = Array.from({ length: GENUI_LIMITS.maxOptions + 1 }, (_, i) => `option-${i}`)
+    const capped = repairGenuiSpec({ items: [{ type: 'radio', options, selected: GENUI_LIMITS.maxOptions, answer: GENUI_LIMITS.maxOptions }] })
+    expect(capped?.items[0]).toEqual({ type: 'radio', options: options.slice(0, GENUI_LIMITS.maxOptions) })
+    expect(repairGenuiSpec({ items: [{ type: 'radio', options: ['A', null, 'C'], selected: 2, answer: 'C' }] })?.items[0])
+      .toEqual({ type: 'radio', options: ['A', 'C'], selected: 1, answer: 'C' })
   })
 
   it('drops invalid chart without data or series but keeps series-only charts', () => {
@@ -300,7 +371,6 @@ describe('node counting: container descent + declared nodes (issue #42)', () => 
         { name: 'src', type: 'dir', children: [{ name: 'i.ts', type: 'file' }] },
       ] },
     ] }
-
     expect(countDeclaredGenuiNodes(tree)).toBe(3)
   })
 
@@ -411,7 +481,6 @@ describe('repairGenuiSpec: list nodes', () => {
       ],
     })
     const lists = spec!.items as Array<{ items: Array<{ type: string; label: string }> }>
-
     expect(lists[0]!.items).toHaveLength(50)
     expect(lists[1]!.items).toHaveLength(50)
     expect(lists[2]!.items).toHaveLength(50)
@@ -466,7 +535,6 @@ describe('repairGenuiSpec: list nodes', () => {
         },
       ],
     })
-
     expect(count).toBe(4)
   })
 })

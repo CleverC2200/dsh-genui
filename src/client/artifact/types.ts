@@ -21,6 +21,7 @@ export interface GenuiPortabilityReport {
   customTypes: string[]
   externalMedia: string[]
   hasModelActions: boolean
+  hasVisual?: true
 }
 
 export type GenuiExportErrorCode =

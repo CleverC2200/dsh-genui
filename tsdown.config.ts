@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { createRequire } from 'node:module'
 import { readFile, realpath } from 'node:fs/promises'
 import { basename, dirname, extname, relative, resolve as resolvePath } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -10,18 +11,18 @@ const ID = '@changfenhuang/dsh-genui'
 const PROJECT_ROOT = dirname(fileURLToPath(import.meta.url))
 
 const EXTERNALS = [
-  'react', 'react/jsx-runtime', 'react-dom/client', '@deepseek-ai/cordis', '@deepseek-ai/dsh-client-ui-primitives',
+  'react', 'react/jsx-runtime', 'react-dom', 'react-dom/client', '@deepseek-ai/cordis', '@deepseek-ai/dsh-client-ui-primitives',
 ]
 
 const CSS_VIRTUAL_PREFIX = '\0dsh-css:'
 const CSS_VIRTUAL_SUFFIX = '.mjs'
+
 
 function cssModulesPlugin(): NonNullable<UserConfig['plugins']>[number] {
   return {
     name: 'dsh-css-modules-inline',
     resolveId(source: string, importer: string | undefined) {
       if (!source.endsWith('.module.css')) return null
-
       const abs = importer !== undefined ? resolvePath(dirname(importer), source) : source
       const stableId = relative(PROJECT_ROOT, abs).replaceAll('\\', '/')
       return CSS_VIRTUAL_PREFIX + stableId + CSS_VIRTUAL_SUFFIX
@@ -38,7 +39,6 @@ function cssModulesPlugin(): NonNullable<UserConfig['plugins']>[number] {
         cssModules: { pattern: '[hash]_[local]' },
         minify: true,
       })
-
       const entries = Object.entries(cssExports ?? {})
         .map(([local, exp]) => [local, exp.name] as const)
         .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
@@ -77,7 +77,6 @@ export async function buildMaplibreClassicWorker(workerFile: string): Promise<st
   const source = await readFile(workerFile, 'utf8')
   if (createHash('sha256').update(source).digest('hex') !== MAPLIBRE_WORKER_SHA256) throw new Error('MapLibre worker adapter requires the audited 6.16.0 worker distribution')
   const bundle = await Rolldown.rolldown({
-
     input: '\0genui-maplibre-worker', platform: 'browser', treeshake: false,
     plugins: [{
       name: 'genui-maplibre-worker-entry',
@@ -118,6 +117,26 @@ function maplibreResourcesPlugin(): NonNullable<UserConfig['plugins']>[number] {
       const css = await readFile(cssFile, 'utf8')
       const worker = await buildMaplibreClassicWorker(workerFile)
       return `export const maplibreCss = ${JSON.stringify(css)}; export const maplibreWorker = ${JSON.stringify(worker)};`
+    },
+  }
+}
+
+const TWITTER_TEXT_PACKAGES = /^(?:twitter-text|twemoji-parser|punycode|@babel\/runtime|core-js)(?:\/|$)/u
+
+function twitterTextPlugin(): NonNullable<UserConfig['plugins']>[number] {
+  const emptyId = '\0dsh-genui-core-js-noop'
+  const fromTwitterText = (importer: string | undefined): boolean =>
+    importer !== undefined && /[\\/](?:twitter-text|twemoji-parser)[\\/]/u.test(importer)
+  return {
+    name: 'dsh-genui-twitter-text',
+    resolveId(source: string, importer: string | undefined) {
+      if (!fromTwitterText(importer)) return null
+      if (source.startsWith('core-js/modules/')) return { id: emptyId, moduleSideEffects: false }
+      if (source === 'punycode') return createRequire(importer!).resolve('punycode/')
+      return null
+    },
+    load(id: string) {
+      return id === emptyId ? 'export {}' : null
     },
   }
 }
@@ -170,7 +189,6 @@ function standaloneKatexCssPlugin(): NonNullable<UserConfig['plugins']>[number] 
         analyzeDependencies: true,
         visitor: {
           Rule: {
-
             'font-face'(rule) {
               const source = rule.value.properties.find(property => property.type === 'source')
               if (source === undefined) throw new Error('KaTeX font face has no source')
@@ -203,9 +221,7 @@ const clientConfig: UserConfig = {
   format: 'cjs',
   platform: 'browser',
   dts: false,
-
   minify: true,
-
   sourcemap: false,
   clean: false,
   deps: {
@@ -217,10 +233,9 @@ const clientConfig: UserConfig = {
     'import.meta.env.MODE': JSON.stringify(process.env.NODE_ENV ?? 'production'),
     'import.meta.env': JSON.stringify({ MODE: process.env.NODE_ENV ?? 'production' }),
   },
-  plugins: [purityGate(), cssModulesPlugin()],
+  plugins: [purityGate(), twitterTextPlugin(), cssModulesPlugin()],
   outputOptions: {
     entryFileNames: 'client.js',
-
     codeSplitting: false,
     banner: `window.__ModuleLoader__.load({ id: ${JSON.stringify(ID)}, factory: (require) => {`,
     footer: 'return module.exports; } });',
@@ -244,7 +259,7 @@ const standaloneConfig: UserConfig = {
     'import.meta.env.MODE': JSON.stringify(process.env.NODE_ENV ?? 'production'),
     'import.meta.env': JSON.stringify({ MODE: process.env.NODE_ENV ?? 'production' }),
   },
-  plugins: [standaloneAliasPlugin(), cssModulesPlugin(), standaloneKatexCssPlugin()],
+  plugins: [standaloneAliasPlugin(), twitterTextPlugin(), cssModulesPlugin(), standaloneKatexCssPlugin()],
   outputOptions: { entryFileNames: '[name].js', codeSplitting: false },
 }
 
@@ -256,7 +271,6 @@ function assetConfig(name: 'mermaid' | 'three' | 'echarts' | 'echarts-core' | 'e
     format: 'iife',
     platform: 'browser',
     dts: false,
-
     minify: true,
     sourcemap: false,
     clean: false,
@@ -266,7 +280,6 @@ function assetConfig(name: 'mermaid' | 'three' | 'echarts' | 'echarts-core' | 'e
     },
     define: {
       'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV ?? 'production'),
-
       ...(name === 'maplibre' ? { 'import.meta.url': 'undefined' } : {}),
     },
     plugins: [purityGate(), maplibreResourcesPlugin()],
@@ -278,7 +291,6 @@ function assetConfig(name: 'mermaid' | 'three' | 'echarts' | 'echarts-core' | 'e
 
 const libConfig: UserConfig = {
   name: ID,
-
   entry: { index: 'src/index.ts' },
   outDir: 'lib',
   format: ['esm'],
@@ -286,9 +298,9 @@ const libConfig: UserConfig = {
   target: 'es2024',
   fixedExtension: false,
   dts: false,
-
   outputOptions: { entryFileNames: '[name].js' },
-
+  deps: { alwaysBundle: TWITTER_TEXT_PACKAGES },
+  plugins: [twitterTextPlugin()],
   clean: false,
 }
 
@@ -301,6 +313,5 @@ export default [
   assetConfig('maplibre', 'src/client/asset-maplibre.ts'),
   assetConfig('echarts-core', 'src/client/asset-echarts-core.ts'),
   assetConfig('echarts-full', 'src/client/asset-echarts.ts'),
-
   assetConfig('icons', 'src/client/icons/asset-icons.ts'),
 ]

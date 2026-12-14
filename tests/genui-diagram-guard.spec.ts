@@ -17,7 +17,6 @@ describe('repairGenuiSpec: diagram', () => {
     })] })
     const d = spec?.items[0] as { type: 'diagram'; id: string; nodes: Array<{ x: number; y: number; w: number; h: number; description?: string }> }
     expect(d.type).toBe('diagram')
-
     expect(d.nodes[0].x).toBe(40)
     expect(d.nodes[0].w).toBe(132)
     expect(d.nodes[0].tag).toBe('API')
@@ -30,10 +29,17 @@ describe('repairGenuiSpec: diagram', () => {
       diagram({ kind: 'not-a-kind' as string }),
       { type: 'diagram', kind: 'tree', nodes: [{ id: 'a' }, { label: 'no-id' }] },
     ] })
-
     expect(spec?.items).toHaveLength(1)
     const d = spec?.items[0] as { nodes: unknown[] }
     expect(d.nodes).toHaveLength(0)
+  })
+
+  it('defaults a missing kind to flowchart', () => {
+    const { kind: _kind, ...noKind } = diagram({})
+    const spec = repairGenuiSpec({ items: [noKind] })
+    const d = spec?.items[0] as { kind: string; nodes: unknown[] }
+    expect(d.kind).toBe('flowchart')
+    expect(d.nodes).toHaveLength(1)
   })
 
   it('budgets nodes and edges', () => {
@@ -69,10 +75,19 @@ describe('repairGenuiSpec: diagram', () => {
 })
 
 describe('validateGenuiSpec: diagram', () => {
-  it('reports missing kind / nodes', () => {
+  it('accepts a diagram that omits kind (repair defaults it)', () => {
+    const v = validateGenuiSpec({ items: [{ type: 'diagram', nodes: [{ id: 'a', label: 'A' }] }] })
+    expect(v.errors.join('\n')).not.toContain('requires kind')
+  })
+
+  it('reports a non-string kind', () => {
+    const v = validateGenuiSpec({ items: [{ type: 'diagram', kind: 3, nodes: [{ id: 'a', label: 'A' }] }] })
+    expect(v.errors.join('\n')).toContain('requires kind (string)')
+  })
+
+  it('reports missing nodes', () => {
     const v = validateGenuiSpec({ items: [{ type: 'diagram' }] })
     expect(v.ok).toBe(false)
-    expect(v.errors.join('\n')).toContain('requires kind')
     expect(v.errors.join('\n')).toContain('requires nodes')
   })
 

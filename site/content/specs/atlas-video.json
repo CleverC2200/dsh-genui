@@ -1,0 +1,21 @@
+{
+  "id": "atlas-video",
+  "category": "atlas",
+  "note": "video：原生控制条、不自动播放；4 秒合成波形示例视频。",
+  "zh": { "title": "video · 原生控件，手动播放", "items": [
+    { "type": "video",
+      "src": "assets/img/sample-motion.mp4",
+      "poster": "assets/img/sample-motion-poster.jpg",
+      "alt": "示例视频（4 秒）",
+      "aspectRatio": "16:9"
+    }
+  ] },
+  "en": { "title": "video · native controls, play on demand", "items": [
+    { "type": "video",
+      "src": "assets/img/sample-motion.mp4",
+      "poster": "assets/img/sample-motion-poster.jpg",
+      "alt": "Sample clip (4s)",
+      "aspectRatio": "16:9"
+    }
+  ] }
+}

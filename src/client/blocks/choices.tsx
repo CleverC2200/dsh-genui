@@ -4,6 +4,7 @@ import { useGenuiAction } from '../action-context.ts'
 import { renderInline } from '../inline.ts'
 import { useT } from '../i18n/index.ts'
 import type { GenuiChoices } from '../spec.ts'
+import { isGroupedMultiChoice } from '../submission-registry.ts'
 import type { AnswersState } from './state.ts'
 import css from './choices.module.css'
 
@@ -19,58 +20,58 @@ export function ChoicesNode({ node, onAction, answers }: {
   const send = onAction ?? contextAction
   const name = useId()
   const group = node.group
-
-  const paper = group !== undefined && answers !== undefined
-  const locked = paper && answers?.locked === true
-  const mode = node.mode ?? 'single'
-  const max = mode === 'multi' ? Math.max(1, Math.min(node.max ?? node.items.length, node.items.length)) : 1
+  const grouped = group !== undefined && answers !== undefined
+  const localOnly = !grouped && (node.action === undefined || node.action.trim() === '')
+  const locked = grouped && answers.locked
+  const single = node.mode !== 'multi' || (group !== undefined && !isGroupedMultiChoice(node))
+  const max = single ? 1 : Math.max(1, Math.min(node.max ?? node.items.length, node.items.length))
   const items = useMemo(() => node.items.slice(0, MAX_OPTIONS), [node.items])
   const [localSelected, setLocalSelected] = useState<readonly string[]>([])
   const [submitted, setSubmitted] = useState(false)
-  const recorded = paper ? answers?.answers[group] : undefined
-  const selected: readonly string[] = paper
-    ? (recorded === undefined ? [] : [recorded])
-    : localSelected
+  const recorded = grouped && Object.hasOwn(answers.answers, group) ? answers.answers[group] : undefined
+  const groupedMulti = grouped && Object.hasOwn(answers.multiAnswers, group) ? answers.multiAnswers[group] : undefined
+  const selected: readonly string[] = !grouped
+    ? localSelected
+    : single ? (recorded === undefined ? [] : [recorded]) : groupedMulti ?? []
 
   const toggle = useCallback((label: string): void => {
     if (locked) return
-    if (paper) {
-
-      answers?.setAnswer(group, label)
+    if (grouped) {
+      if (single) answers.setAnswer(group, label)
+      else answers.setMultiAnswer(group, label, !selected.includes(label))
       return
     }
-
     setSubmitted(false)
     setLocalSelected(previous => {
       if (previous.includes(label)) return previous.filter(item => item !== label)
-      if (mode === 'single') return [label]
+      if (single) return [label]
       if (previous.length >= max) return previous
       return [...previous, label]
     })
-  }, [answers, group, locked, max, mode, paper])
+  }, [answers, group, grouped, locked, max, selected, single])
 
   const submit = (): void => {
-    if (selected.length === 0) return
+    if (selected.length === 0 || node.action === undefined || node.action.trim() === '') return
     setSubmitted(true)
-    if (node.action !== undefined && node.action !== '') {
-      send?.(node.action, {
-        question: node.prompt ?? node.title ?? '',
-        selected: [...selected],
-        mode,
-      })
-    }
+    send?.(node.action, {
+      question: node.prompt ?? node.title ?? '',
+      selected: [...selected],
+      mode: single ? 'single' : 'multi',
+    })
   }
 
-  const hint = mode === 'multi' && node.max !== undefined
-    ? t('block.choices.maxHint', { max: String(max) })
-    : mode === 'multi' ? t('block.choices.multiHint') : t('block.choices.singleHint')
+  const hint = single
+    ? t('block.choices.singleHint')
+    : node.max !== undefined
+      ? t('block.choices.maxHint', { max: String(max) })
+      : t('block.choices.multiHint')
 
   return (
-    <section className={css.choices} data-genui-choices data-choice-mode={mode} aria-labelledby={`${name}-title`}>
+    <section className={css.choices} data-genui-choices data-choice-mode={single ? 'single' : 'multi'} aria-labelledby={`${name}-title`}>
       <h3 className={css.title} id={`${name}-title`}>{renderInline(node.title ?? t('block.choices'))}</h3>
       {node.prompt !== undefined && <p className={css.prompt}>{renderInline(node.prompt)}</p>}
 
-      <div className={css.list} role={mode === 'single' ? 'radiogroup' : 'group'} aria-labelledby={`${name}-title`}>
+      <div className={css.list} role={single ? 'radiogroup' : 'group'} aria-labelledby={`${name}-title`}>
         {items.map((item, index) => {
           const active = selected.includes(item.label)
           const unavailable = item.disabled === true || locked
@@ -83,8 +84,8 @@ export function ChoicesNode({ node, onAction, answers }: {
             >
               <input
                 className={css.control}
-                type={mode === 'single' ? 'radio' : 'checkbox'}
-                name={mode === 'single' ? `${name}-group` : undefined}
+                type={single ? 'radio' : 'checkbox'}
+                name={single ? `${name}-group` : undefined}
                 checked={active}
                 disabled={unavailable}
                 onChange={() => toggle(item.label)}
@@ -106,11 +107,11 @@ export function ChoicesNode({ node, onAction, answers }: {
       </div>
 
       <div className={css.footer}>
-        {!paper && node.submit !== undefined && node.submit !== '' && (
+        {!grouped && node.submit !== undefined && node.submit !== '' && (
           <button
             type="button"
             className={css.submit}
-            disabled={selected.length === 0}
+            disabled={selected.length === 0 || localOnly}
             onClick={submit}
           >
             {node.submit}
@@ -119,13 +120,15 @@ export function ChoicesNode({ node, onAction, answers }: {
         <span className={css.status} role="status" aria-live="polite">
           {submitted
             ? (node.action === undefined || node.action === ''
-
               ? t('block.choices.localOnly')
               : t('block.choices.sent'))
             : selected.length === 0
               ? hint
               : `${t('block.choices.count', { count: String(selected.length) })} · ${hint}`}
         </span>
+        {localOnly && (
+          <span className={css.localWarning} role="note">{t('block.choices.noAction')}</span>
+        )}
       </div>
     </section>
   )

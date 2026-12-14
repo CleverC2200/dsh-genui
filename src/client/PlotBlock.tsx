@@ -2,6 +2,7 @@ import { renderInline } from './inline.ts'
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { sampleExpr } from './safe-math.ts'
 import css from './PlotBlock.module.css'
+import { useT } from './i18n/index.ts'
 
 export interface PlotSeriesParam {
   name: string
@@ -9,24 +10,16 @@ export interface PlotSeriesParam {
   min?: number | undefined
   max?: number | undefined
   step?: number | undefined
-
   animateTo?: number | undefined
-
   durationMs?: number | undefined
-
   loop?: boolean | undefined
 }
 
 export interface PlotSeries {
-
   expr: string
-
   label?: string | undefined
-
   color?: string | undefined
-
   kind?: 'line' | 'area' | 'scatter' | undefined
-
   params?: PlotSeriesParam[] | undefined
 }
 
@@ -45,15 +38,11 @@ const seriesColor = (i: number, n: number, c?: string): string | undefined =>
   c ?? (n > 1 ? PLOT_COLORS[i % PLOT_COLORS.length] : undefined)
 
 export interface PlotBlockProps {
-
   series: PlotSeries[]
-
   xMin?: number | undefined
   xMax?: number | undefined
-
   yMin?: number | undefined
   yMax?: number | undefined
-
   title?: string | undefined
 }
 
@@ -98,7 +87,6 @@ function formatTick(v: number): string {
 }
 
 function Polyline({ points, className, color }: { points: string; className: string | undefined; color?: string | undefined }) {
-
   const key = points.length > 40 ? `${points.slice(0, 16)}|${points.slice(-16)}` : points
   return (
     <polyline
@@ -113,9 +101,8 @@ function Polyline({ points, className, color }: { points: string; className: str
 export const PlotBlock = memo(function PlotBlock({
   series, xMin: propXMin = -5, xMax: propXMax = 5, yMin, yMax, title,
 }: PlotBlockProps) {
-
+  const t = useT()
   const [view, setView] = useState(() => {
-
     const defaults: Record<string, number> = {}
     for (const [si, s] of series.entries()) {
       for (const p of s.params ?? []) {
@@ -257,9 +244,7 @@ export const PlotBlock = memo(function PlotBlock({
   const onPointerMove = (e: React.PointerEvent): void => {
     const d = dragRef.current
     if (d === null) return
-
     if (Math.abs(e.clientX - d.startX) < 4) return
-
     const width = e.currentTarget.getBoundingClientRect().width
     if (!Number.isFinite(width) || width <= 0) return
     const span = d.xMax - d.xMin
@@ -303,10 +288,10 @@ export const PlotBlock = memo(function PlotBlock({
           <span className={css.plotHint}>
             {viewMoved
               ? `x ∈ [${formatTick(xMin)}, ${formatTick(xMax)}]`
-              : '⌘/Ctrl + 滚轮缩放 · 拖拽平移'}
+              : t('plot.hint')}
           </span>
           {viewMoved && (
-            <button type="button" className={css.plotReset} onClick={resetView}>↺ 回到初始区间</button>
+            <button type="button" className={css.plotReset} onClick={resetView}>{t('plot.resetView')}</button>
           )}
         </div>
       )}
@@ -323,35 +308,35 @@ export const PlotBlock = memo(function PlotBlock({
           onPointerUp={onPointerUp}
           onPointerLeave={onPointerUp}
         >
-          {            }
+          { }
           {yTicks.map(t => (
             <g key={`y${t}`}>
               <line x1={PAD_L} x2={WIDTH - PAD_R} y1={toY(t)} y2={toY(t)} className={css.gridLine} />
               <text x={PAD_L - 6} y={toY(t) + 4} className={css.tick} textAnchor="end">{formatTick(t)}</text>
             </g>
           ))}
-          {            }
+          { }
           {xTicks.map(t => (
             <g key={`x${t}`}>
               <line x1={toX(t)} x2={toX(t)} y1={PAD_T} y2={HEIGHT - PAD_B} className={css.gridLine} />
               <text x={toX(t)} y={HEIGHT - PAD_B + 14} className={css.tick} textAnchor="middle">{formatTick(t)}</text>
             </g>
           ))}
-          {          }
+          { }
           <line x1={PAD_L} x2={WIDTH - PAD_R} y1={HEIGHT - PAD_B} y2={HEIGHT - PAD_B} className={css.axis} />
           <line x1={PAD_L} x2={PAD_L} y1={PAD_T} y2={HEIGHT - PAD_B} className={css.axis} />
-          {            }
+          { }
           {sampled.map(({ series: s, points }, i) => renderSeries(s, i, points))}
         </svg>
       ) : (
         <div className={css.empty}>
-          {series.map((s, i) => <div key={i} className={css.emptyRow}>{s.expr} — 无法绘制（表达式无效或范围非法）</div>)}
+          {series.map((s, i) => <div key={i} className={css.emptyRow}>{t('plot.cannotDraw', { expr: s.expr })}</div>)}
         </div>
       )}
       {hasParams && (
         <div className={css.sliders}>
           <div className={css.slidersHead}>
-            <span className={css.slidersTitle}>参数调节</span>
+            <span className={css.slidersTitle}>{t('plot.params')}</span>
             <button
               type="button"
               className={css.resetBtn}
@@ -367,7 +352,7 @@ export const PlotBlock = memo(function PlotBlock({
                 setAnimProgress(0)
               }}
             >
-              ↺ 重置
+              {t('plot.reset')}
             </button>
           </div>
           {series.map((s, si) => (s.params ?? []).map(p => {
@@ -385,7 +370,6 @@ export const PlotBlock = memo(function PlotBlock({
                   step={p.step ?? 0.1}
                   value={value}
                   onChange={e => {
-
                     const next = Number(e.currentTarget.value)
                     setParams(prev => ({ ...prev, [key]: next }))
                   }}
@@ -404,14 +388,13 @@ export const PlotBlock = memo(function PlotBlock({
             onClick={() => {
               if (playing) { setPlaying(false) }
               else {
-
                 setParams(prev => ({ ...prev, [`${animParam.si}:${animParam.param.name}`]: animParam.param.value }))
                 setAnimProgress(0)
                 setPlaying(true)
               }
             }}
           >
-            {playing ? '⏸ 暂停' : '▶ 播放动画'}
+            {playing ? t('plot.pause') : t('plot.play')}
           </button>
           {playing && (
             <div className={css.animTrack}>

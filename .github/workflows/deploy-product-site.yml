@@ -37,9 +37,10 @@ jobs:
           version: 11.7.0
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-
       - name: Build renderer bundle
         run: pnpm build
+      - name: Build product site
+        run: npx tsx site/scripts/build-site.mjs
       - name: Generate anthology page
         run: npx tsx scripts/build-anthology-page.mts
       - name: Configure Pages

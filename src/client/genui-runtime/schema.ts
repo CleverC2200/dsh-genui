@@ -31,7 +31,6 @@ export interface ComponentRecordSchema {
   readonly fields: Readonly<Record<string, ComponentFieldKind>>
   readonly enums: Readonly<Record<string, readonly string[]>>
   readonly nested: Readonly<Record<string, ComponentRecordSchema>>
-
   readonly aliases: Readonly<Record<string, string>>
 }
 
@@ -39,10 +38,8 @@ export interface ComponentSchema {
   readonly required: readonly string[]
   readonly fields: Readonly<Record<string, ComponentFieldKind>>
   readonly enums: Readonly<Record<string, readonly string[]>>
-
   readonly optional: Readonly<Record<string, ComponentFieldKind>>
   readonly aliases: Readonly<Record<string, string>>
-
   readonly valueAliases: Readonly<Record<string, Readonly<Record<string, string>>>>
   readonly oneOfRequired: readonly (readonly string[])[]
   readonly conditionalRequired: readonly ComponentConditionalRule[]
@@ -59,6 +56,7 @@ export const BUTTON_TONES = ['primary', 'danger', 'success', 'ghost'] as const
 export const BADGE_TONES = ['success', 'warn', 'danger', 'accent'] as const
 export const INPUT_TYPES = ['text', 'email', 'password', 'color', 'number'] as const
 export const DATE_PICKER_MODES = ['single', 'range'] as const
+export const SCHEDULE_VIEWS = ['week', 'timeline'] as const
 export const CALLOUT_TONES = ['info', 'success', 'warning', 'error'] as const
 export const CHART_KINDS = ['bars', 'line', 'donut'] as const
 export const PLOT_KINDS = ['line', 'area', 'scatter'] as const
@@ -83,27 +81,17 @@ export const ECHART_PRESETS = [
   'bar', 'line', 'area', 'pie', 'scatter',
   'radar', 'gauge', 'funnel', 'treemap', 'sankey', 'graph', 'heatmap', 'bigline', 'wordCloud',
 ] as const
-
 export const STAT_SIZES = ['hero'] as const
-
 export const PROGRESS_VARIANTS = ['bar', 'ring'] as const
-
 export const CARD_TONES = ['info', 'success', 'warning', 'danger'] as const
-
 export const TEXT_TONES = ['danger', 'success', 'warning', 'info', 'muted'] as const
-
 export const ARROW_DIRS = ['down', 'right'] as const
-
 export const ROW_JUSTIFY = ['start', 'center', 'end', 'between'] as const
-
 export const BLOCKS_VARIANTS = ['fill', 'outline', 'plain'] as const
-
 export const BLOCK_CELL_TONES = ['accent', 'success', 'warning', 'danger', 'muted'] as const
-
 export const ICON_TONES = ['default', 'muted', 'info', 'success', 'warning', 'danger'] as const
-
 export const HERO_TONES = ['accent', 'success', 'warning', 'danger'] as const
-
+export const LINKEDIN_DEVICES = ['desktop', 'mobile'] as const
 export const TABLE_CELL_TYPES = ['text', 'num', 'delta', 'bar', 'badge', 'spark', 'ring', 'index', 'group'] as const
 
 const schema = (
@@ -155,6 +143,25 @@ const nodeFields = {
   type: 'string', span: 'number', when: 'object', enableWhen: 'object', disabledReason: 'string',
 } as const
 
+const clockRangeFields = { start: 'string', end: 'string' } as const
+const clockRangeSchema = recordSchema(['start', 'end'], clockRangeFields)
+const scheduleFields = { ...nodeFields, title: 'string', axis: 'object', rows: 'array' } as const
+const scheduleEventFields = {
+  ...clockRangeFields, label: 'string', hint: 'string', color: 'string', tone: 'string', action: 'string',
+} as const
+const scheduleEventEnums = { tone: BLOCK_CELL_TONES }
+const scheduleEventSchema = recordSchema(['label', 'start', 'end'], scheduleEventFields, {}, scheduleEventEnums)
+const scheduleRowFields = { ...scheduleEventFields, group: 'string', items: 'array' } as const
+const scheduleRowSchema = recordSchema([], scheduleRowFields,
+  { items: scheduleEventSchema }, scheduleEventEnums)
+const ganttEventFields = {
+  ...scheduleEventFields, progress: 'number', milestone: 'boolean',
+} as const
+const ganttEventSchema = recordSchema(['label', 'start'], ganttEventFields, {}, scheduleEventEnums)
+const ganttRowSchema = recordSchema([], {
+  ...ganttEventFields, group: 'string', items: 'array', axis: 'object', now: 'string', nowLabel: 'string',
+}, { items: ganttEventSchema, axis: clockRangeSchema }, scheduleEventEnums)
+
 const whenSchema = recordSchema(['field', 'op'], {
   field: 'string', op: 'string', value: 'unknown',
 }, {}, { op: WHEN_OPS })
@@ -186,10 +193,8 @@ const chartSeriesSchema = recordSchema(['label', 'data'], {
 }, { data: chartDatumSchema })
 
 const stepsRecordSchema = recordSchema(['title'], { title: 'string', desc: 'string' })
-
 const keyValueRecordSchema = recordSchema(['key', 'value'], { key: 'string', value: 'string' }, {}, {}, { label: 'key' })
 const timelineRecordSchema = recordSchema(['title'], { title: 'string', desc: 'string', time: 'string' })
-
 const blocksRowSchema = recordSchema(['cells'], { label: 'string', cells: 'array', color: 'string', variant: 'string' }, {}, { variant: BLOCKS_VARIANTS }, { title: 'label' })
 const diffRecordSchema = recordSchema(['path', 'newText'], { path: 'string', oldText: 'string-or-null', newText: 'string' })
 const plotParamSchema = recordSchema(['name', 'value'], {
@@ -208,7 +213,6 @@ function fileTreeRecordSchema(depth: number): ComponentRecordSchema {
     { name: 'string', type: 'string', children: 'array' },
     depth > 0 ? { children: fileTreeRecordSchema(depth - 1) } : {},
     { type: FILE_TYPES },
-
     { label: 'name' },
   )
 }
@@ -221,6 +225,14 @@ const imageGroupItemSchema = recordSchema(['src'], {
 
 const entityMetadataSchema = recordSchema(['label', 'value'], { label: 'string', value: 'string' })
 const entityActionSchema = recordSchema(['label', 'action'], { label: 'string', action: 'string', tone: 'string' }, {}, { tone: BUTTON_TONES })
+
+const socialAuthorSchema = recordSchema(['name'], {
+  name: 'string', handle: 'string', headline: 'string', avatar: 'string', verified: 'boolean',
+}, {}, {}, { username: 'handle', image: 'avatar', title: 'headline' })
+const xQuoteSchema = recordSchema(['text'], { text: 'string', name: 'string', handle: 'string' }, {}, {}, { content: 'text' })
+const xPostItemSchema = recordSchema(['text'], {
+  text: 'string', images: 'array', quote: 'object',
+}, { quote: xQuoteSchema }, {}, { content: 'text', body: 'text', media: 'images' })
 
 const choiceItemSchema = recordSchema(['label'], {
   label: 'string', hint: 'string', meta: 'string',
@@ -295,7 +307,6 @@ export const GENUI_SPEC_SCHEMA = schema(['items'], {
 export const SPEC_SCHEMA = GENUI_SPEC_SCHEMA
 
 const RAW_COMPONENT_SCHEMAS: Readonly<Record<string, ComponentSchema>> = {
-
   arrow: schema([], { ...nodeFields, dir: 'string', length: 'number', label: 'string' }, { direction: 'dir' }, { enums: { dir: ARROW_DIRS } }),
   accordion: schema(['items'], { ...nodeFields, items: 'array' }, {}, { nested: { items: accordionHolderSchema } }),
   audio: schema(['src'], { ...nodeFields, src: 'string', alt: 'string', loop: 'boolean' }, { url: 'src', link: 'src' }),
@@ -303,9 +314,7 @@ const RAW_COMPONENT_SCHEMAS: Readonly<Record<string, ComponentSchema>> = {
   badge: schema(['label'], { ...nodeFields, label: 'string', tone: 'string', icon: 'string' }, { text: 'label', value: 'label' }, { enums: { tone: BADGE_TONES } }),
   breadcrumb: schema(['items'], { ...nodeFields, items: 'array' }),
   button: schema(['label'], { ...nodeFields, label: 'string', tone: 'string', full: 'boolean', small: 'boolean', icon: 'string', action: 'string' }, {}, { enums: { tone: BUTTON_TONES } }),
-
   callout: schema(['content'], { ...nodeFields, title: 'string', content: 'string', tone: 'string' }, { kind: 'tone', text: 'content', body: 'content', desc: 'content' }, { enums: { tone: CALLOUT_TONES }, valueAliases: { tone: { danger: 'error', warn: 'warning' } } }),
-
   card: schema(['items'], { ...nodeFields, title: 'string', eyebrow: 'string', items: 'nodes', tone: 'string', accent: 'string', flat: 'boolean' }, { label: 'title', content: 'items', body: 'items' }, { enums: { tone: CARD_TONES } }),
   carousel: schema(['items'], { ...nodeFields, items: 'nodes', title: 'string', itemWidth: 'number', gap: 'number' }, { children: 'items' }),
   'image-group': schema(['items'], { ...nodeFields, items: 'array', title: 'string' }, {}, { nested: { items: imageGroupItemSchema } }),
@@ -313,10 +322,15 @@ const RAW_COMPONENT_SCHEMAS: Readonly<Record<string, ComponentSchema>> = {
   'entity-card': schema(['name'], {
     ...nodeFields, name: 'string', image: 'string', imageAlt: 'string', description: 'string', metadata: 'array', href: 'string', sourceLabel: 'string', actions: 'array',
   }, {}, { nested: { metadata: entityMetadataSchema, actions: entityActionSchema } }),
+  'x-post': schema(['author', 'posts'], {
+    ...nodeFields, author: 'object', posts: 'array', timestamp: 'string', limit: 'number',
+  }, { tweets: 'posts', thread: 'posts', user: 'author' }, { nested: { author: socialAuthorSchema, posts: xPostItemSchema } }),
+  'linkedin-post': schema(['author', 'text'], {
+    ...nodeFields, author: 'object', text: 'string', images: 'array', device: 'string', timestamp: 'string',
+  }, { content: 'text', body: 'text', media: 'images', user: 'author' }, { nested: { author: socialAuthorSchema }, enums: { device: LINKEDIN_DEVICES } }),
   popover: schema(['label', 'content'], {
     ...nodeFields, label: 'string', content: 'string', trigger: 'string', placement: 'string',
   }, {}, { enums: { trigger: POPOVER_TRIGGERS, placement: POPOVER_PLACEMENTS } }),
-
   choices: schema(['items'], {
     ...nodeFields,
     title: 'string',
@@ -352,7 +366,6 @@ const RAW_COMPONENT_SCHEMAS: Readonly<Record<string, ComponentSchema>> = {
     palette: 'array',
   }, {}, {
     oneOfRequired: [['data', 'series']],
-
     conditionalRequired: [
       { kind: 'required-if', when: { field: 'kind', equals: 'donut' }, required: ['data'] },
     ],
@@ -364,22 +377,18 @@ const RAW_COMPONENT_SCHEMAS: Readonly<Record<string, ComponentSchema>> = {
   code: schema(['code'], { ...nodeFields, lang: 'string', code: 'string' }, { content: 'code', text: 'code' }),
   col: schema(['items'], { ...nodeFields, items: 'nodes', gap: 'number', width: 'number' }),
   copy: schema(['text'], { ...nodeFields, label: 'string', text: 'string', expandable: 'boolean', previewLines: 'number' }, { content: 'text', code: 'text', value: 'text' }),
-  diagram: schema(['kind', 'nodes'], { ...nodeFields, id: 'string', kind: 'string', variant: 'string', title: 'string', nodes: 'array', edges: 'array', zones: 'array', theme: 'object' }, {}, {
+  diagram: schema(['nodes'], { ...nodeFields, id: 'string', kind: 'string', variant: 'string', title: 'string', nodes: 'array', edges: 'array', zones: 'array', theme: 'object' }, {}, {
     nested: { nodes: diagramNodeSchema, edges: diagramEdgeSchema, zones: diagramZoneSchema, theme: diagramThemeSchema },
     enums: { kind: DIAGRAM_KINDS, variant: DIAGRAM_VARIANTS },
   }),
-
   diff: schema(['diffs'], { ...nodeFields, diffs: 'array' }, { items: 'diffs', files: 'diffs' }, { nested: { diffs: diffRecordSchema } }),
-
   divider: schema([], { ...nodeFields, label: 'string' }, { title: 'label', text: 'label' }),
   echart: schema([], { ...nodeFields, title: 'string', height: 'number', preset: 'string', data: 'array', series: 'array', links: 'array', palette: 'array', option: 'object' }, {}, {
-
     oneOfRequired: [['option', 'data', 'series', 'links']],
     enums: { preset: ECHART_PRESETS },
   }),
   'file-tree': schema(['items'], { ...nodeFields, items: 'array' }, { nodes: 'items' }, { nested: { items: fileTreeNodeSchema } }),
   grid: schema(['items'], { ...nodeFields, cols: 'number', items: 'nodes' }, { columns: 'cols' }),
-
   blocks: schema(['rows'], { ...nodeFields, rows: 'array', columns: 'number', caption: 'string', title: 'string' }, { items: 'rows', data: 'rows' }, { nested: { rows: blocksRowSchema } }),
   icon: schema(['name'], { ...nodeFields, name: 'string', label: 'string', tone: 'string', size: 'number', tile: 'boolean' }, { icon: 'name' }, { enums: { tone: ICON_TONES } }),
   image: schema(['src'], { ...nodeFields, src: 'string', alt: 'string', caption: 'string' }, { url: 'src', link: 'src' }),
@@ -390,14 +399,21 @@ const RAW_COMPONENT_SCHEMAS: Readonly<Record<string, ComponentSchema>> = {
   link: schema(['label'], { ...nodeFields, label: 'string', href: 'string' }),
   list: schema(['items'], { ...nodeFields, items: 'array', filter: 'string' }),
   map: schema(['locations'], { ...nodeFields, id: 'string', title: 'string', locations: 'array', routes: 'array', selected: 'string', center: 'array', zoom: 'number', height: 'number' }, {}, { nested: { locations: recordSchema(['id', 'label', 'coordinates'], { id: 'string', label: 'string', coordinates: 'array', description: 'string' }), routes: recordSchema(['id', 'label', 'coordinates'], { id: 'string', label: 'string', coordinates: 'array' }) } }),
-  mermaid: schema(['code'], { ...nodeFields, code: 'string' }),
-  svg: schema(['code'], { ...nodeFields, code: 'string', title: 'string', height: 'number' }),
+  mermaid: schema(['code'], { ...nodeFields, code: 'string' }, { content: 'code', text: 'code' }),
+  svg: schema(['code'], { ...nodeFields, code: 'string', title: 'string', height: 'number' }, { content: 'code', text: 'code' }),
+  visual: schema(['html'], { ...nodeFields, html: 'string', title: 'string' }),
   plot: schema(['series'], { ...nodeFields, series: 'array', xMin: 'number', xMax: 'number', yMin: 'number', yMax: 'number', title: 'string' }, {}, { nested: { series: plotSeriesSchema } }),
   progress: schema(['value'], { ...nodeFields, value: 'number', label: 'string', valueLabel: 'string', variant: 'string', target: 'number' }, {}, { enums: { variant: PROGRESS_VARIANTS } }),
-
   quiz: schema(['question', 'options'], { ...nodeFields, question: 'string', options: 'array', explanation: 'string', id: 'string', action: 'string' }, { title: 'question', text: 'question', choices: 'options', items: 'options' }),
   radio: schema(['options'], { ...nodeFields, label: 'string', options: 'array', selected: 'number', action: 'string', group: 'string', answer: 'unknown', explanation: 'string' }, { items: 'options' }),
   row: schema(['items'], { ...nodeFields, items: 'nodes', wrap: 'boolean', spacer: 'boolean', justify: 'string' }, {}, { enums: { justify: ROW_JUSTIFY } }),
+  gantt: schema(['rows'], { ...scheduleFields, now: 'string', nowLabel: 'string' }, {}, {
+    nested: { axis: clockRangeSchema, rows: ganttRowSchema },
+  }),
+  schedule: schema(['axis', 'rows'], { ...scheduleFields, view: 'string' }, {}, {
+    nested: { axis: clockRangeSchema, rows: scheduleRowSchema },
+    enums: { view: SCHEDULE_VIEWS },
+  }),
   scene3d: schema(['meshes'], { ...nodeFields, title: 'string', meshes: 'array', ambient: 'number', background: 'string' }, {}, { nested: { meshes: sceneMeshSchema } }),
   select: schema(['options'], { ...nodeFields, label: 'string', options: 'array', action: 'string', selected: 'number', id: 'string' }, { items: 'options' }),
   'segmented-control': schema(['options'], { ...nodeFields, label: 'string', options: 'array', value: 'string', id: 'string', action: 'string' }),

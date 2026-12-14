@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -130,19 +129,17 @@ try {
         const results = JSON.parse(document.getElementById('results').textContent)
         await writeFile(join(out, `${name}.json`), JSON.stringify(results, null, 2) + '\n')
         await writeFile(join(out, `${name}.log`), stderr)
-        assert.equal(results.samples.length, 48, `${name}: real renderer marker count`)
+        assert.equal(results.samples.length, 72, `${name}: real renderer marker count`)
         check(!results.overflow, `${name}: horizontal overflow`)
         if (width === 390) check(results.samples.some(sample => sample.hostFont === 20 && sample.titleLines > 1.5), `${name}: narrow case must exercise title wrapping`)
         for (const sample of results.samples) {
           const label = `${name}/${sample.hostFont}/${sample.hostLineHeight}/${sample.state}/${sample.text}`
+          if (sample.state === 'neutral') check(!sample.done && !sample.active && /^[1-4]$/.test(sample.text), `${label}: unspecified progress must be neutral`)
           check(Math.abs(sample.width - 24) < 0.01 && Math.abs(sample.height - 24) < 0.01, `${label}: marker size changed`)
-
           check(Math.abs(sample.lineHeight - sample.font) < 0.02, `${label}: inherited line-height ${sample.lineHeight}px`)
-
           check(sample.textTop >= 0 && sample.textBottom <= 24, `${label}: text range escapes marker`)
           check(Math.abs(sample.textCenterOffset) <= 1.5, `${label}: text range is off center`)
           check(sample.titleClear, `${label}: marker/title overlap or clipped title`)
-
           check(Math.abs(sample.titleLineHeight / Math.max(14.5, sample.hostFont * 0.852941176) - 1.45) < 0.01, `${label}: title leading changed`)
           check(Math.abs(sample.descLineHeight / Math.max(12.5, sample.hostFont * 0.735294118) - 1.55) < 0.01, `${label}: description leading changed`)
           const peer = results.samples.find(other => other.hostFont === sample.hostFont && other.state === sample.state && other.text === sample.text && other.hostLineHeight !== sample.hostLineHeight)

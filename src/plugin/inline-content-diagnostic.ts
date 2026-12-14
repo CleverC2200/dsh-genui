@@ -50,7 +50,6 @@ export function collectInlineContentWarnings(spec: GenuiSpec): InlineContentWarn
       case 'image-group':
         check(node.title, `${path}.title`)
         node.items.slice(0, GENUI_LIMITS.maxImageGroupItems).forEach((item, i) => check(item.caption, `${path}.items[${i}].caption`))
-
         break
       case 'row':
       case 'col':
@@ -168,6 +167,7 @@ export function collectInlineContentWarnings(spec: GenuiSpec): InlineContentWarn
       case 'diagram':
       case 'scene3d':
       case 'svg':
+      case 'visual':
         check(node.title, `${path}.title`)
         break
       case 'copy':

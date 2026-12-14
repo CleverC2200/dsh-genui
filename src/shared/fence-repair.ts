@@ -1,3 +1,9 @@
+export interface FenceJsonRepair {
+  text: string
+  repairs: number
+  unconsumedText?: string
+}
+
 export function isCompleteJson(raw: string): boolean {
   try {
     JSON.parse(raw)
@@ -24,7 +30,6 @@ export function repairFenceJson(raw: string): { text: string; repairs: number } 
     JSON.parse(raw)
     return null
   } catch {
-
   }
   return scanFenceJson(raw, false)
 }
@@ -36,7 +41,6 @@ type JsonScope = {
   closer: '}' | ']'
   expecting: 'key' | 'colon' | 'value' | 'comma'
 }
-
 type Token = {
   kind: '{' | '}' | '[' | ']' | ',' | ':' | 'string'
   start: number
@@ -91,7 +95,11 @@ function quoteCanClose(raw: string, index: number, key: boolean, scopes: JsonSco
   const skipSpace = (): void => { while (cursor < limit && isJsonSpace(raw[cursor])) cursor++ }
   skipSpace()
   if (cursor >= limit) return true
-  if (key) return jsonStructureAt(raw, cursor) === ':'
+  if (key) {
+    const next = jsonStructureAt(raw, cursor)
+    const scope = scopes[scopes.length - 1]
+    return next === ':' || (scope?.closer === '}' && next === '}')
+  }
   let scopeIndex = scopes.length - 1
   if (jsonStructureAt(raw, cursor) === ':') return false
   while (raw[cursor] === '}' || raw[cursor] === ']') {
@@ -102,7 +110,6 @@ function quoteCanClose(raw: string, index: number, key: boolean, scopes: JsonSco
     cursor++
     skipSpace()
     if (cursor >= limit) return true
-
     if (scopeIndex < 0) return complete
   }
   if (jsonStructureAt(raw, cursor) !== ',') return false
@@ -114,10 +121,8 @@ function quoteCanClose(raw: string, index: number, key: boolean, scopes: JsonSco
   if (raw[cursor] === scope.closer) return true
   if (scope.closer === ']') return /["[{tfn\-0-9]/.test(raw[cursor]!)
   if (raw[cursor] !== '"') return false
-
   const valueless = skipValuelessKeys(raw, cursor, limit)
   if (valueless !== null) cursor = valueless.start
-
   cursor++
   while (cursor < limit) {
     if (raw[cursor] === '\\') { cursor += 2; continue }
@@ -130,6 +135,13 @@ function quoteCanClose(raw: string, index: number, key: boolean, scopes: JsonSco
     cursor++
   }
   return true
+}
+
+function isInvalidJsonEscape(raw: string, slash: number): boolean {
+  const next = raw[slash + 1]
+  if (next === undefined) return false
+  if (next === 'u') return !/^[0-9a-f]{4}$/i.test(raw.slice(slash + 2, slash + 6))
+  return !'"\\/bfnrt'.includes(next)
 }
 
 function scanFenceCandidate(raw: string, complete: boolean, contentQuotes: ReadonlySet<number>): RepairScan {
@@ -157,11 +169,18 @@ function scanFenceCandidate(raw: string, complete: boolean, contentQuotes: Reado
       continue
     }
     if (inString) {
-      if (ch === '\\') { out += ch; escaped = true; continue }
+      if (ch === '\\') {
+        if (isInvalidJsonEscape(raw, i)) {
+          out += '\\'
+          repairs++
+        }
+        out += ch
+        escaped = true
+        continue
+      }
       if (ch !== '"') { out += ch; continue }
       let next = i + 1
       while (next < raw.length && isJsonSpace(raw[next])) next++
-
       const ordinaryEnd = !key && ((!interiorQuote && ',}]:'.includes(raw[next] ?? '\0'))
         || (scopes[scopes.length - 1]?.closer === ']' && raw[next] === ','))
       if (!contentQuotes.has(i) && (ordinaryEnd || quoteCanClose(raw, i, key, scopes, complete))) {
@@ -172,7 +191,6 @@ function scanFenceCandidate(raw: string, complete: boolean, contentQuotes: Reado
           if (scope !== undefined) scope.expecting = 'colon'
         } else {
           finishValue()
-
           if (scope !== undefined && interiorQuote) {
             if (choices.length === MAX_QUOTE_ATTEMPTS) choices.shift()
             choices.push(i)
@@ -233,7 +251,6 @@ function scanFenceCandidate(raw: string, complete: boolean, contentQuotes: Reado
       const scope = scopes[scopes.length - 1]
       if (scope !== undefined) scope.expecting = 'value'
     } else if (!isJsonSpace(ch) && scopes[scopes.length - 1]?.expecting === 'value') {
-
       let j = i + 1
       while (j < raw.length && !isJsonSpace(raw[j]) && !'{}[],:"'.includes(jsonStructureAt(raw, j))) j++
       const token = raw.slice(i, j)
@@ -284,41 +301,40 @@ function originalJsonPrefix(raw: string): string | null {
   return null
 }
 
-function scanFenceJson(raw: string, complete: boolean): { text: string; repairs: number } | null {
-
+function scanFenceJson(raw: string, complete: boolean): FenceJsonRepair | null {
   const original = originalJsonPrefix(raw)
-  if (original !== null) return complete ? { text: original, repairs: 1 } : null
+  if (original !== null) return complete ? repairedPrefix(original, 1, raw.slice(original.length)) : null
   const pending: number[][] = [[]]
   let prefix: { text: string; repairs: number; rawEnd: number } | null = null
   for (let attempt = 0; attempt < MAX_QUOTE_ATTEMPTS && pending.length > 0; attempt++) {
     const forced = pending.pop()!
     const scanned = scanFenceCandidate(raw, complete, new Set(forced))
-
     if (scanned.repairs > 0 && !(forced.length > 0 && scanned.unfinishedString)) {
       try {
         JSON.parse(scanned.text)
         return { text: scanned.text, repairs: scanned.repairs }
-      } catch {                                                    }
+      } catch {  }
     }
-
     if (complete && scanned.rootEnd > 0 && (prefix === null || scanned.rawRootEnd > prefix.rawEnd)) {
       const text = scanned.text.slice(0, scanned.rootEnd).trimEnd()
       try {
         JSON.parse(text)
         prefix = { text, repairs: scanned.repairs + 1, rawEnd: scanned.rawRootEnd }
-      } catch {                                                       }
+      } catch {  }
     }
     if (scanned.invalidValue) continue
     const last = forced[forced.length - 1] ?? -1
     for (const quote of scanned.choices) {
       if (quote > last) pending.push([...forced, quote])
     }
-
     if (pending.length > MAX_QUOTE_ATTEMPTS) pending.splice(0, pending.length - MAX_QUOTE_ATTEMPTS)
   }
-
-  if (prefix !== null) return { text: prefix.text, repairs: prefix.repairs }
+  if (prefix !== null) return repairedPrefix(prefix.text, prefix.repairs, raw.slice(prefix.rawEnd))
   return null
+}
+
+function repairedPrefix(text: string, repairs: number, remainder: string): FenceJsonRepair {
+  return remainder.trim() === '' ? { text, repairs } : { text, repairs, unconsumedText: remainder }
 }
 
 export function trimToBalancedRoot(text: string): string | null {
@@ -353,7 +369,6 @@ export function trimToBalancedRoot(text: string): string | null {
       continue
     }
     if (ch === '}' || ch === ']') {
-
       if (stack[stack.length - 1] !== ch) return null
       stack.pop()
       if (stack.length === 0 && started) {
@@ -366,7 +381,6 @@ export function trimToBalancedRoot(text: string): string | null {
 }
 
 function repairWrappedMemberKey(raw: string): { text: string; repairs: number } | null {
-
   if (!/\[\s*"/.test(raw)) return null
   const tokens: Token[] = []
   let inString = false
@@ -388,7 +402,6 @@ function repairWrappedMemberKey(raw: string): { text: string; repairs: number } 
       tokens.push({ kind: ch, start: i, end: i + 1 })
     }
   }
-
   const enclosingOf: Array<'{' | '[' | null> = []
   const openStack: Array<'{' | '['> = []
   for (const token of tokens) {
@@ -405,15 +418,12 @@ function repairWrappedMemberKey(raw: string): { text: string; repairs: number } 
     const key = tokens[k + 1]!
     const close = tokens[k + 2]!
     if (open.kind !== '[' || key.kind !== 'string' || close.kind !== ']') continue
-
     if (raw.slice(open.end, key.start).trim() !== '') continue
     if (raw.slice(key.end, close.start).trim() !== '') continue
     const prev = tokens[k - 1]
     if (prev === undefined) continue
-
     if (prev.kind !== '{' && prev.kind !== ',') continue
     if (enclosingOf[k] !== '{') continue
-
     const next = tokens[k + 3]
     if (next === undefined || next.kind !== ':') continue
     unwraps.push({ from: open.start, to: close.end, key: raw.slice(key.start, key.end) })
@@ -449,7 +459,6 @@ function rewriteTetrisTableColumns(raw: string): { text: string; repairs: number
     const match = /"columns"\s*:\s*\[/.exec(rest)
     if (match === null) { text += rest; break }
     const start = match.index + match[0]!.length
-
     let depth = 1
     let inString = false
     let escaped = false
@@ -468,7 +477,6 @@ function rewriteTetrisTableColumns(raw: string): { text: string; repairs: number
     }
     if (end < 0) return null
     const after = rest.slice(end + 1)
-
     const keyed = /^\s*,\s*\[\s*"rows"\s*:\s*\[/.exec(after)
     if (keyed !== null) {
       const through = end + 1 + keyed[0]!.length
@@ -489,7 +497,6 @@ function rewriteTetrisTableColumns(raw: string): { text: string; repairs: number
     edits += 1
   }
   if (edits === 0) return null
-
   const stack: string[] = []
   let out = ''
   let inString = false
@@ -517,25 +524,24 @@ function rewriteTetrisTableColumns(raw: string): { text: string; repairs: number
   return { text: out, repairs: edits }
 }
 
-export function completeFenceJson(raw: string): { text: string; repairs: number } | null {
+export function completeFenceJson(raw: string): FenceJsonRepair | null {
   try {
     JSON.parse(raw)
     return null
   } catch {
-
   }
-
   const shaped = rewriteFenceShapes(raw)
   if (shaped !== null) {
     try {
       JSON.parse(shaped.text)
       return shaped
     } catch {
-
     }
     const scanned = completeFenceJson(shaped.text)
     if (scanned === null) return null
-    return { text: scanned.text, repairs: scanned.repairs + shaped.repairs }
+    const remainder = scanned.unconsumedText
+    return repairedPrefix(scanned.text, scanned.repairs + shaped.repairs,
+      remainder === undefined ? '' : raw.endsWith(remainder) ? remainder : raw)
   }
   return scanFenceJson(raw, true)
 }

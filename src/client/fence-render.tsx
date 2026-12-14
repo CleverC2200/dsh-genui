@@ -11,16 +11,12 @@ import { describeJsonFailure, isCompleteJson } from '../shared/fence-repair.ts'
 import { resolveFence, resolveFenceSpec, type FenceResolution } from '../shared/fence-resolve.ts'
 
 export interface GenuiFenceSource {
-
   readonly id: string
-
   readonly order: readonly [number, number, number]
 }
 
 export interface GenuiFenceContext {
-
   readonly sessionId?: string
-
   readonly source?: GenuiFenceSource
 }
 
@@ -51,6 +47,7 @@ function processSemanticFailure(resolution: FenceResolution): string | null {
 
 export function describeFenceFailure(raw: string, options: { settled?: boolean } = {}): string | null {
   const resolution = resolveFence(raw, { settled: options.settled ?? true })
+  if (resolution.unconsumedText !== undefined) return t('err.fenceTrailingContent')
   if (resolution.spec !== null) return null
   const processDiagnostic = processSemanticFailure(resolution)
   if (processDiagnostic !== null) {
@@ -63,7 +60,6 @@ export function describeFenceFailure(raw: string, options: { settled?: boolean }
 }
 
 export function FenceDiagnostic({ raw, settled = false }: { raw: string; settled?: boolean }): ReactNode {
-
   useT()
   const message = describeFenceFailure(raw, { settled })
   if (message === null) return null
@@ -71,7 +67,6 @@ export function FenceDiagnostic({ raw, settled = false }: { raw: string; settled
 }
 
 function FenceFallback({ raw, fenceKey }: { raw: string; fenceKey: Key }) {
-
   useT()
   const ref = useRef<HTMLDivElement | null>(null)
   const [settled, setSettled] = useState(false)
@@ -123,7 +118,6 @@ function renderInlineFence(key: Key, context: GenuiFenceContext | undefined, spe
     ? undefined
     : fenceStateKey(sessionId, context.source.id, JSON.stringify(spec))
   return (
-
     <ErrorBoundary key={JSON.stringify([sessionId, key])} label={t('err.boundary.fence')}>
       <ExportableGenuiBlock spec={spec} animateEntrance={context?.source === undefined} stateKey={stateKey} exportEnabled={context?.source !== undefined} />
     </ErrorBoundary>
@@ -134,7 +128,6 @@ export function renderResolvedFenceNode(raw: string, key: Key, context?: GenuiFe
   const spec = resolveGenuiSpec(raw, context)
   if (spec === null) return null
   if (spec.panel === true) {
-
     if (context !== undefined && context.sessionId !== undefined && context.source !== undefined) {
       if (spec.append === true && !isCompleteJson(raw)) return <Fragment key={key} />
       return (

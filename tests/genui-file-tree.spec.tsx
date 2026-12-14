@@ -45,7 +45,6 @@ function renderBlock(spec: unknown) {
 
 function assertFileTreeLayout(container: HTMLElement): void {
   const rows = Array.from(container.querySelectorAll<HTMLElement>('[class*="ftRow"]'))
-
   expect(rows).toHaveLength(11)
 
   const paddingLefts = rows.map(row => row.style.paddingLeft)
@@ -61,7 +60,6 @@ function assertFileTreeLayout(container: HTMLElement): void {
   const chevrons = Array.from(container.querySelectorAll<HTMLElement>('[class*="ftChevron"]'))
     .map(node => node.textContent ?? '')
   expect(chevrons).toContain('▸')
-
   expect(container.querySelectorAll('[class*="ftGuide"]').length).toBeGreaterThan(0)
 
   expect(container.textContent).toContain('client.js')
@@ -69,12 +67,10 @@ function assertFileTreeLayout(container: HTMLElement): void {
 }
 
 describe('host isolation contract', () => {
-
   for (const file of ['GenuiBlock.module.css', 'PlotBlock.module.css']) {
     it(`${file} stays scoped to its own classes`, () => {
       const raw = readFileSync(join(process.cwd(), 'src/client', file), 'utf8')
       expect(raw).not.toContain(':global')
-
       const src = raw.replace(/@keyframes[^{]*\{(?:[^{}]*\{[^}]*\}\s*)*\}/g, '')
       const offenders: string[] = []
       for (const match of src.matchAll(/(?:^|\n)([^\n{}/][^\n{]*?)\{/g)) {
@@ -82,7 +78,6 @@ describe('host isolation contract', () => {
         if (selector === '' || selector.startsWith('@') || selector.startsWith('/*')) continue
         for (const part of selector.split(',').map(p => p.trim())) {
           if (part === '') continue
-
           if (!/\./.test(part)) {
             offenders.push(selector.slice(0, 60))
             break
@@ -99,7 +94,6 @@ describe('component design contract (measured defects)', () => {
 
   it('keeps every control and marker visible in light mode', () => {
     const c = css()
-
     const step = /\.stepMarker \{([^}]*)\}/.exec(c)!
     expect(step[1]).toMatch(/background: var\(--dsl-g-surface\)/)
     expect(step[1]).toMatch(/border: 1px solid var\(--dsl-g-border-surface\)/)
@@ -111,13 +105,11 @@ describe('component design contract (measured defects)', () => {
   })
 
   it('reserves the media box before the bytes arrive', () => {
-
     expect(css()).toMatch(/img\.mediaPlayer \{[^}]*aspect-ratio: 16 \/ 9/)
     expect(css()).toMatch(/img\.mediaPlayer \{[^}]*object-fit: cover/)
   })
 
   it('gives quiz options a selection affordance from the start', () => {
-
     const marker = /\.quizMarker \{([^}]*)\}/.exec(css())!
     expect(marker[1]).toMatch(/display: inline-block/)
     expect(marker[1]).toMatch(/width: 14px/)
@@ -129,7 +121,6 @@ describe('component design contract (measured defects)', () => {
 
   it('themes mermaid from host tokens, not a stock palette', () => {
     const core = readFileSync(join(process.cwd(), 'src/client/mermaid-core.ts'), 'utf8')
-
     expect(core).toMatch(/theme: 'base'/)
     expect(core).toMatch(/themeVariables: \{/)
     expect(core).toMatch(/--dsw-alias-bg-layer-2/)
@@ -140,7 +131,6 @@ describe('component design contract (measured defects)', () => {
 describe('surface elevation contract', () => {
   it('paints tone washes over the surface instead of replacing it (issue #398)', () => {
     const css = readFileSync(join(process.cwd(), 'src/client/GenuiBlock.module.css'), 'utf8')
-
     for (const rule of ['calloutInfo', 'calloutSuccess', 'calloutWarning', 'calloutError', 'cardInfo', 'cardSuccess', 'cardWarning', 'cardDanger']) {
       const block = new RegExp(`^\\.${rule} \\{([^}]*)\\}`, 'm').exec(css)
       expect(block, `.${rule} must exist`).not.toBeNull()
@@ -150,14 +140,12 @@ describe('surface elevation contract', () => {
   })
 
   it('lets a skin pin the surface from :root (--dsh-genui-surface)', () => {
-
     const css = readFileSync(join(process.cwd(), 'src/client/GenuiBlock.module.css'), 'utf8')
     expect(css).toMatch(/--dsl-g-surface: var\(--dsh-genui-surface, var\(--dsw-alias-bg-layer-2,/)
     expect(css).toMatch(/--dsl-g-surface: var\(--dsh-genui-surface, color-mix\(in srgb, var\(--dsw-alias-label-primary\) 4%,/)
   })
 
   it('keeps the table and flat fills opt-in (issue #398)', () => {
-
     const css = readFileSync(join(process.cwd(), 'src/client/GenuiBlock.module.css'), 'utf8')
     const table = /\.tableWrap\s*\{([^}]*)\}/.exec(css)
     expect(table, '.tableWrap rule must exist').not.toBeNull()
@@ -170,11 +158,11 @@ describe('surface elevation contract', () => {
 
   it('puts cards on the elevated host layer, not the page layer', () => {
     const css = readFileSync(join(process.cwd(), 'src/client/GenuiBlock.module.css'), 'utf8')
-
     const card = /^\s*\.card \{([^}]*)\}/m.exec(css)
     expect(card, '.card rule must exist').not.toBeNull()
     expect(card![1]).toMatch(/background: var\(--dsl-g-surface\)/)
-    const stat = /\.stat \{([^}]*)\}/.exec(css)
+    const stat = /^\s*\.stat \{([^}]*)\}/m.exec(css)
+    expect(stat, '.stat rule must exist').not.toBeNull()
     expect(stat![1]).toMatch(/background: var\(--dsl-g-surface\)/)
     const callout = /\.callout \{([^}]*)\}/.exec(css)
     expect(callout![1]).toMatch(/background: var\(--dsl-g-surface\)/)
@@ -182,14 +170,12 @@ describe('surface elevation contract', () => {
 
   it('gives surfaces a visible outline and a lift (light theme has no layers)', () => {
     const css = readFileSync(join(process.cwd(), 'src/client/GenuiBlock.module.css'), 'utf8')
-
     expect(css).toMatch(/--dsl-g-shadow-card:/)
     expect(css).toMatch(/--dsl-g-surface: var\(--dsh-genui-surface, var\(--dsw-alias-bg-layer-2,/)
     expect(css).toMatch(/--dsl-g-border-surface: color-mix\(in srgb, var\(--dsw-alias-label-primary\) 12%/)
     for (const rule of ['card', 'stat', 'callout', 'hero', 'accordion']) {
       const block = new RegExp(`^\\s*\\.${rule} \\{([^}]*)\\}`, 'm').exec(css)
       expect(block, `.${rule} must exist`).not.toBeNull()
-
       expect(block![1], `.${rule} needs a visible outline`).toMatch(/border: 1px solid var\(--dsl-g-border-surface\)/)
       expect(block![1], `.${rule} needs a lift`).toMatch(/box-shadow: var\(--dsl-g-shadow-card\)/)
     }
@@ -200,13 +186,11 @@ describe('design-standard contract (research-driven)', () => {
   const css = () => readFileSync(join(process.cwd(), 'src/client/GenuiBlock.module.css'), 'utf8')
 
   it('separates adjacent surfaces by the documented minimum', () => {
-
     expect(css()).toMatch(/--dsl-g-surface: var\(--dsh-genui-surface, var\(--dsw-alias-bg-layer-2,/)
     expect(css()).toMatch(/--dsl-g-shadow-card: 0 1px 3px rgba\(0, 0, 0, 0\.10\)/)
   })
 
   it('never darkens the light surface below the page', () => {
-
     const defaults = /\.block,\s*\.panel \{([\s\S]*?)\n\}/.exec(css())
     expect(defaults, '.block, .panel token block must exist').not.toBeNull()
     expect(defaults![1]).toMatch(/--dsl-g-surface: var\(--dsh-genui-surface, var\(--dsw-alias-bg-layer-2,/)
@@ -214,13 +198,11 @@ describe('design-standard contract (research-driven)', () => {
   })
 
   it('keeps dark elevation as a small overlay, not a light-mode tint', () => {
-
     const dark = /body\[data-ds-dark-theme\] \.block,[\s\S]{0,240}?--dsl-g-surface: var\(--dsh-genui-surface, color-mix\(in srgb, var\(--dsw-alias-label-primary\) 4%/.exec(css())
     expect(dark, 'dark override must use a 4% overlay').not.toBeNull()
   })
 
   it('makes a card title a heading, not a 12.5px uppercase label', () => {
-
     const title = /\.cardTitle \{([^}]*)\}/.exec(css())
     expect(title).not.toBeNull()
     expect(title![1]).toMatch(/font-size: var\(--dsl-g-font-h3\)/)
@@ -238,7 +220,6 @@ describe('design-standard contract (research-driven)', () => {
 describe('bento card layout contract', () => {
   it('lets a card absorb the row height and centre its graphic', () => {
     const css = readFileSync(join(process.cwd(), 'src/client/GenuiBlock.module.css'), 'utf8')
-
     expect(css).toMatch(/\.card > :last-child \{[^}]*flex: 1 1 auto/)
     const centring = /\.card > \.chart,[\s\S]{0,120}?justify-content: center/
     expect(css).toMatch(centring)
@@ -263,24 +244,20 @@ describe('GenUI file-tree layout (issue #28)', () => {
     const ftName = /\.ftName\s*\{([^}]*)\}/.exec(css)
     expect(ftName, 'ftName rule must exist').not.toBeNull()
     const ftNameRule = ftName![1]!
-
     expect(ftNameRule).toContain('white-space: nowrap')
     expect(ftNameRule).toContain('overflow: hidden')
     expect(ftNameRule).toContain('text-overflow: ellipsis')
-
     expect(ftNameRule).toContain('min-width: 0')
 
     const ftNameBtn = /\.ftNameBtn\s*\{([^}]*)\}/.exec(css)
     expect(ftNameBtn, 'ftNameBtn rule must exist').not.toBeNull()
     const ftNameBtnRule = ftNameBtn![1]!
-
     expect(ftNameBtnRule).toContain('min-width: 0')
     expect(ftNameBtnRule).toContain('max-width: 100%')
 
     const fileTree = /\.fileTree\s*\{([^}]*)\}/.exec(css)
     expect(fileTree, 'fileTree rule must exist').not.toBeNull()
     const fileTreeRule = fileTree![1]!
-
     expect(fileTreeRule).toContain('overflow-x: auto')
     expect(fileTreeRule).toContain('overscroll-behavior-x: contain')
     expect(fileTreeRule).toContain('min-width: 0')

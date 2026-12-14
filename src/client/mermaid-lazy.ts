@@ -1,5 +1,5 @@
 import { loadGenuiAsset } from './asset-loader.ts'
-export { assertSafeSvg, ensureFlowchartKind, repairMermaidSource } from './mermaid-safe.ts'
+export { assertSafeSvg, ensureFlowchartKind, prepareSankeySource, repairMermaidSource } from './mermaid-safe.ts'
 
 interface MermaidAssetApi {
   renderMermaid: (code: string, target?: HTMLElement) => Promise<string>
@@ -46,7 +46,6 @@ function pump(): void {
     return
   }
   if (timer !== undefined || document.hidden) return
-
   timer = setTimeout(() => {
     timer = undefined
     if (document.hidden) return
@@ -60,7 +59,6 @@ function pump(): void {
         job.signal?.throwIfAborted()
         const api = await loadGenuiAsset<MermaidAssetApi>('mermaid')
         job.signal?.throwIfAborted()
-
         if (document.hidden || performance.now() < scrollUntil) {
           deferred = true
           jobs.unshift(job)

@@ -25,14 +25,18 @@ import { ImageGroupNode } from './image-group.tsx'
 import { CompareNode } from './compare.tsx'
 import { ChoicesNode } from './choices.tsx'
 import { SvgNode } from './svg.tsx'
+import { VisualNode } from './visual.tsx'
 import { IconNode } from './icon.tsx'
 import { MapNode } from './map.tsx'
 import { BlocksNode } from './blocks.tsx'
 import { EditorNode } from './editor.tsx'
 import { EntityCardNode } from './entity-card.tsx'
 import { PopoverNode } from './popover.tsx'
+import { LinkedInPostNode, XPostNode } from './social-post.tsx'
 import { DatePickerNode } from './date-picker.tsx'
 import { SegmentedControlNode } from './segmented-control.tsx'
+import { ScheduleNode } from './schedule.tsx'
+import { GanttNode } from './gantt.tsx'
 
 import { EChartNode } from '../EChartNode.tsx'
 
@@ -43,15 +47,12 @@ function isListItemNode(item: GenuiList['items'][number]): item is GenuiNode {
 function splitStatValue(value: string): {
   num: string
   unit: string
-
   numeric: number | undefined
-
   decimals: number
 } {
   const match = /^([+\-−]?[\d.,]+(?:[eE][+\-]?\d+)?)\s*(.*)$/.exec(value.trim())
   if (match === null || match[1] === undefined) return { num: value, unit: '', numeric: undefined, decimals: 0 }
   const raw = match[1]
-
   const hasComma = /[,，]/.test(raw)
   const grouped = /^[+\-−]?\d{1,3}(?:[,，]\d{3})+(?:\.\d+)?$/.test(raw)
   const plain = grouped ? raw.replace(/[,，]/g, '') : raw
@@ -114,7 +115,6 @@ function useCountUp(target: number, decimals: number, enabled: boolean): string 
     const start = performance.now()
     const duration = 720
     const tick = (now: number): void => {
-
       const t = Math.min(1, Math.max(0, (now - start) / duration))
       const eased = 1 - Math.pow(1 - t, 3)
       setValue(target * eased)
@@ -129,7 +129,6 @@ function useCountUp(target: number, decimals: number, enabled: boolean): string 
 function AnimatedValue({ value, unitClass, animate = false }: {
   value: string
   unitClass?: string | undefined
-
   animate?: boolean | undefined
 }) {
   const parts = splitStatValue(value)
@@ -158,7 +157,6 @@ function boundField(answers: AnswersState | undefined, id: string | undefined): 
 
 function showsNothing(node: GenuiNode): boolean {
   switch (node.type) {
-
     case 'grid':
     case 'row':
     case 'col':
@@ -191,7 +189,6 @@ export function renderNode(
 ): ReactNode {
   const rendered = renderNodeBody(node, key, onAction, depth, answers, path)
   if (rendered === null || node.enableWhen === undefined) return rendered
-
   if (answers === undefined || evaluateWhen(node.enableWhen, answers)) return rendered
   return (
     <div key={key} className={css.nodeGate} data-genui-gated="" aria-disabled="true" {...{ inert: '' }}>
@@ -207,21 +204,16 @@ function renderNodeBody(
   onAction: GenuiBlockProps['onAction'] | undefined,
   depth = 0,
   answers?: AnswersState,
-
   path = `items[${key}]`,
 ): ReactNode {
-
   if (showsNothing(node)) return null
-
   if (node.when !== undefined && answers !== undefined && !evaluateWhen(node.when, answers)) return null
-
   if (depth > GENUI_LIMITS.maxDepth) return null
 
   switch (node.type) {
     case 'map': return <MapNode key={JSON.stringify([path, node.id, answers?.round ?? 0])} node={node} answers={answers} />
     case 'text': {
       const size = node.size ?? 'body'
-
       const alignClass = node.align === undefined ? (node.center ? ` ${css.center}` : '') : ` ${css[node.align] ?? ''}`
       return (
         <div
@@ -262,8 +254,7 @@ function renderNodeBody(
     case 'grid': {
       return (
         <div key={key} className={css.grid} style={{ gridTemplateColumns: `repeat(${Math.max(1, node.cols)}, minmax(0, 1fr))` }}>
-          {
-                                                                       }
+          { }
           {node.items.map((c, i) => {
             const child = renderNode(c, i, onAction, depth + 1, answers, `${path}.items[${i}]`)
             const span = typeof c === 'object' && c !== null && typeof (c as { span?: unknown }).span === 'number'
@@ -275,7 +266,6 @@ function renderNodeBody(
       )
     }
     case 'card': {
-
       if (node.items.length === 0) {
         if (node.title === undefined && node.eyebrow === undefined) return null
         return (
@@ -286,7 +276,6 @@ function renderNodeBody(
         )
       }
       const toneClass = node.tone === undefined ? '' : ` ${css[`card${node.tone[0]!.toUpperCase()}${node.tone.slice(1)}`] ?? ''}`
-
       const accentStyle = node.accent === undefined ? undefined : {
         borderColor: `color-mix(in srgb, ${node.accent} 18%, var(--dsl-g-border))`,
         '--dsl-card-accent': node.accent,
@@ -307,7 +296,6 @@ function renderNodeBody(
       const tone = node.tone ?? ''
       const cls = `${css.button} ${css[tone] || ''}` + (node.full ? ` ${css.full}` : '') + (node.small ? ` ${css.small}` : '')
       const action = node.action
-
       const interactive = action !== undefined && onAction !== undefined
       return (
         <ClickFeedbackButton
@@ -344,6 +332,8 @@ function renderNodeBody(
     case 'editor': return <EditorNode key={JSON.stringify([path, node.id])} node={node} answers={answers} />
     case 'entity-card': return <EntityCardNode key={key} node={node} onAction={onAction} />
     case 'popover': return <PopoverNode key={key} node={node} />
+    case 'x-post': return <XPostNode key={key} node={node} />
+    case 'linkedin-post': return <LinkedInPostNode key={JSON.stringify([path, node.device ?? 'desktop'])} node={node} />
     case 'compare': return <CompareNode key={key} node={node} />
     case 'choices': return <ChoicesNode key={JSON.stringify([path, node.group, answers?.round ?? 0])} node={node} onAction={onAction} answers={answers} />
     case 'image': return <ImageNode key={`${key}:${node.src}`} node={node} />
@@ -458,7 +448,6 @@ function renderNodeBody(
       )
     }
     case 'divider':
-
       if (node.label !== undefined && node.label !== '') {
         return (
           <div key={key} className={css.dividerLabeled}>
@@ -491,7 +480,6 @@ function renderNodeBody(
         <TableNode
           key={key}
           node={node}
-
           filterValue={boundField(answers, node.filter)}
           sortValue={boundField(answers, node.sortField)}
           renderDetail={(items, detailIndex) => items.map((child, i) => renderNode(child, i, onAction, depth + 1, answers, `${path}.details[${detailIndex}][${i}]`))}
@@ -557,8 +545,11 @@ function renderNodeBody(
     case 'copy': return <CopyNode key={key} node={node} path={path} />
     case 'mermaid': return <MermaidNode key={key} node={node} />
     case 'svg': return <SvgNode key={key} node={node} />
+    case 'visual': return <VisualNode key={key} node={node} />
     case 'scene3d': return <Scene3DNode key={key} node={node} />
     case 'timeline': return <TimelineNode key={key} node={node} />
+    case 'schedule': return <ScheduleNode key={key} node={node} onAction={onAction} />
+    case 'gantt': return <GanttNode key={key} node={node} onAction={onAction} />
     case 'file-tree': return <FileTreeNode key={key} node={node} />
     case 'breadcrumb': return <BreadcrumbNode key={key} node={node} />
     case 'quiz': return <QuizNode key={key} node={node} onAction={onAction} />

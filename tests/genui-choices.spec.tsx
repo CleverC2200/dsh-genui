@@ -6,7 +6,9 @@ import { analyzeSubmissionRegistry } from '../src/client/submission-registry.ts'
 import { ChoicesNode } from '../src/client/blocks/choices.tsx'
 import { processGenuiSpec } from '../src/client/guard.ts'
 import { t } from '../src/client/i18n/index.ts'
-import type { GenuiChoices } from '../src/client/spec.ts'
+import { GenuiBlock } from '../src/client/GenuiBlock.tsx'
+import type { BlockInteractionState } from '../src/client/interaction-store.ts'
+import type { GenuiChoices, GenuiSpec } from '../src/client/spec.ts'
 
 afterEach(cleanup)
 
@@ -76,9 +78,15 @@ describe('ChoicesNode', () => {
       mode: 'single',
     })
     expect(container.textContent).toContain(t('block.choices.sent'))
+    expect(container.textContent).not.toContain(t('block.choices.noAction'))
 
     fireEvent.click(container.querySelectorAll<HTMLInputElement>('input')[0]!)
     expect(container.textContent).not.toContain(t('block.choices.sent'))
+  })
+
+  it('keeps checkboxes for a local multi-select list without a group', () => {
+    const { container } = render(<ChoicesNode node={{ ...base, mode: 'multi', max: 2, items: base.items.slice(0, 2) }} />)
+    expect([...container.querySelectorAll<HTMLInputElement>('input')].map(input => input.type)).toEqual(['checkbox', 'checkbox'])
   })
 
   it('multi mode toggles and respects the cap', () => {
@@ -91,12 +99,16 @@ describe('ChoicesNode', () => {
     expect(container.textContent).toContain(t('block.choices.sent'))
   })
 
-  it('stays local when no action is declared, and says so', () => {
-    const { container } = renderWithAction({ ...base, action: undefined })
+  it('warns before selection when no action is declared and disables an invalid submit', () => {
+    const { container, send } = renderWithAction({ ...base, action: undefined })
+    const button = screen.getByRole('button', { name: '就这么定' }) as HTMLButtonElement
+    expect(screen.getByRole('note').textContent).toBe(t('block.choices.noAction'))
+    expect(button.disabled).toBe(true)
     fireEvent.click(container.querySelectorAll<HTMLInputElement>('input')[0]!)
-    fireEvent.click(container.querySelector<HTMLButtonElement>('button')!)
-
-    expect(container.textContent).toContain(t('block.choices.localOnly'))
+    expect(container.querySelector<HTMLInputElement>('input')?.checked).toBe(true)
+    expect(button.disabled).toBe(true)
+    fireEvent.click(button)
+    expect(send).not.toHaveBeenCalled()
     expect(container.textContent).not.toContain(t('block.choices.sent'))
   })
 })
@@ -121,8 +133,8 @@ describe('choices as a paper question (what retires radio)', () => {
     const { container } = render(<ChoicesNode node={paper} answers={answers} />)
     fireEvent.click(container.querySelectorAll<HTMLInputElement>('input')[0]!)
     expect(setAnswer).toHaveBeenCalledWith('q1', '方案 A')
-
     expect(container.querySelector('button')).toBeNull()
+    expect(container.textContent).not.toContain(t('block.choices.noAction'))
   })
 
   it('locks the rows once the paper is graded', () => {
@@ -131,6 +143,21 @@ describe('choices as a paper question (what retires radio)', () => {
     const inputs = container.querySelectorAll<HTMLInputElement>('input')
     expect(inputs[0]?.disabled).toBe(true)
     expect(inputs[1]?.checked).toBe(true)
+  })
+
+  it('keeps a graded question single-select even when the spec carries mode: multi', () => {
+    const answers = { answers: {}, multiAnswers: {}, fields: {}, secretFields: new Set(), invalidNumericFields: new Set(), registry: { members: new Map() }, locked: false, round: 0, setAnswer: vi.fn() } as never
+    const { container } = render(<ChoicesNode node={{ ...paper, mode: 'multi', max: 2 }} answers={answers} />)
+    const inputs = [...container.querySelectorAll<HTMLInputElement>('input')]
+    expect(inputs.map(input => input.type)).toEqual(['radio', 'radio'])
+    expect(container.querySelector('[role="radiogroup"]')).not.toBeNull()
+    expect(container.querySelector('[role="group"]')).toBeNull()
+    expect(container.querySelector('[data-genui-choices]')?.getAttribute('data-choice-mode')).toBe('single')
+  })
+
+  it('stays single-select in an export/panel context without block state', () => {
+    const { container } = render(<ChoicesNode node={{ ...paper, mode: 'multi', max: 2 }} />)
+    expect([...container.querySelectorAll<HTMLInputElement>('input')].map(input => input.type)).toEqual(['radio', 'radio'])
   })
 
   it('is eligible for local grading through the submission registry', () => {
@@ -146,14 +173,61 @@ describe('choices as a paper question (what retires radio)', () => {
   })
 })
 
-describe('a submit that cannot send', () => {
-  it('never claims the choice was sent when the spec carries no action', () => {
+describe('grouped multi-select choices', () => {
+  it('preserves a legacy choice, enforces max, and submits an array alongside a single choice', () => {
+    const send = vi.fn()
+    const stateKey = 'choices-multi-regression'
+    const spec: GenuiSpec = {
+      items: [
+        { type: 'choices', group: 'approval', items: [{ label: 'Ask first' }, { label: 'Write directly' }] },
+        {
+          type: 'choices', group: 'features', mode: 'multi', max: 2,
+          items: [{ label: 'Separate panels' }, { label: 'Dark cards' }, { label: 'Status badge' }, { label: 'Unavailable', disabled: true }],
+        },
+        { type: 'submit', label: 'Apply', action: 'apply', groups: ['approval', 'features'] },
+      ],
+    }
+    const mount = (initialState?: BlockInteractionState) => render(
+      <GenuiActionContext.Provider value={send}>
+        <GenuiBlock spec={spec} stateKey={stateKey} initialState={initialState} />
+      </GenuiActionContext.Provider>,
+    )
+    const view = mount({ answers: { features: 'Status badge' }, locked: false })
+    const [panels, cards, badge, unavailable] = screen.getAllByRole<HTMLInputElement>('checkbox')
+    expect(badge?.checked).toBe(true)
+    fireEvent.click(screen.getAllByRole('radio')[0]!)
+    fireEvent.click(panels!)
+    expect([panels?.checked, cards?.checked, badge?.checked]).toEqual([true, false, true])
+    fireEvent.click(cards!)
+    expect(cards?.checked).toBe(false)
+    expect(unavailable?.disabled).toBe(true)
+    expect(send).not.toHaveBeenCalled()
 
-    const { container } = render(<ChoicesNode node={{ ...base, action: undefined }} />)
+    fireEvent.click(badge!)
+    fireEvent.click(cards!)
+    view.unmount()
+    mount()
+    expect(screen.getAllByRole<HTMLInputElement>('checkbox').map(input => input.checked)).toEqual([true, true, false, false])
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    expect(send).toHaveBeenCalledExactlyOnceWith('apply', {
+      type: 'submit', answers: { approval: 'Ask first', features: ['Separate panels', 'Dark cards'] },
+      total: 2, answered: 2,
+    })
+  })
+})
+
+describe('a submit that cannot send', () => {
+  it('shows the local-only warning before any choice is made when submit is absent', () => {
+    const node: GenuiChoices = { ...base, submit: undefined, action: undefined }
+    const result = processGenuiSpec({ items: [node] })
+    expect(result.errors).toEqual([])
+    const { container, send } = renderWithAction(node)
+    expect(container.querySelector('button')).toBeNull()
+    expect(screen.getByRole('note').textContent).toBe(t('block.choices.noAction'))
     fireEvent.click(container.querySelectorAll<HTMLInputElement>('input')[0]!)
-    fireEvent.click(screen.getByRole('button', { name: '就这么定' }))
-    expect(container.textContent).toContain(t('block.choices.localOnly'))
-    expect(container.textContent).not.toContain(t('block.choices.sent'))
+    expect(container.querySelector<HTMLInputElement>('input')?.checked).toBe(true)
+    expect(screen.getByRole('note').textContent).toBe(t('block.choices.noAction'))
+    expect(send).not.toHaveBeenCalled()
   })
 
   it('is a validation error for the model to write submit without action', () => {
@@ -161,6 +235,7 @@ describe('a submit that cannot send', () => {
       items: [{ type: 'choices', submit: '先做这个', items: [{ label: 'A' }, { label: 'B' }] }],
     })
     expect(result.errors.join(' ')).toContain('requires action')
+    expect(result.errors.join(' ')).toContain('add a non-empty action')
   })
 })
 

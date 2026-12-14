@@ -1,5 +1,5 @@
 import { GENUI_LIMITS } from './genui-runtime/index.ts'
-import type { GenuiSpec } from './spec.ts'
+import type { GenuiChoices, GenuiSpec } from './spec.ts'
 import { isDatePickerValueValid } from './date-picker.ts'
 import { GENUI_CHECKBOX_VALUE } from './spec.ts'
 import { walkGenuiNodes } from './walk-spec.ts'
@@ -18,8 +18,8 @@ export interface RadioSubmissionMember {
 export interface CheckboxSubmissionMember {
   kind: 'checkbox'
   key: string
-
   choices: Map<string, string>
+  limit?: number
 }
 
 export interface FieldSubmissionMember {
@@ -39,7 +39,6 @@ export interface SubmitInteractionState {
   multiAnswers: Record<string, string[]>
   fields: Record<string, string>
   secretFields: ReadonlySet<string>
-
   hidden?: ReadonlySet<string>
 }
 
@@ -49,6 +48,10 @@ export interface ResolvedSubmitState {
   total: number
   localGradeEligible: boolean
   hasOutOfScopePayload: boolean
+}
+
+export function isGroupedMultiChoice(node: GenuiChoices): boolean {
+  return node.group !== undefined && node.mode === 'multi' && node.answer === undefined
 }
 
 export function analyzeSubmissionRegistry(spec: GenuiSpec, allowExternalGroups = false): { registry: SubmissionRegistry; diagnostics: string[] } {
@@ -71,8 +74,18 @@ export function analyzeSubmissionRegistry(spec: GenuiSpec, allowExternalGroups =
         keyPath = `${path}.group`
         break
       case 'choices':
-
         if (node.group === undefined) return
+        keyPath = `${path}.group`
+        if (isGroupedMultiChoice(node)) {
+          const items = node.items.slice(0, GENUI_LIMITS.maxOptions)
+          member = {
+            kind: 'checkbox',
+            key: node.group,
+            choices: new Map(items.filter(item => !item.disabled).map(item => [item.label, item.label])),
+            limit: Math.max(1, Math.min(node.max ?? items.length, items.length)),
+          }
+          break
+        }
         member = {
           kind: 'radio',
           key: node.group,
@@ -81,7 +94,6 @@ export function analyzeSubmissionRegistry(spec: GenuiSpec, allowExternalGroups =
           ...(node.answer === undefined ? {} : { answer: node.answer }),
           ...(node.explanation === undefined ? {} : { explanation: node.explanation }),
         }
-        keyPath = `${path}.group`
         break
       case 'checkbox':
         if (node.group === undefined) return
@@ -110,7 +122,7 @@ export function analyzeSubmissionRegistry(spec: GenuiSpec, allowExternalGroups =
     if (member === undefined) return
     const existing = members.get(member.key)
     if (existing !== undefined) {
-      if (existing.kind !== 'checkbox' || member.kind !== 'checkbox') {
+      if (existing.kind !== 'checkbox' || member.kind !== 'checkbox' || existing.limit !== undefined || member.limit !== undefined) {
         diagnostics.push(`${keyPath} conflicts with ${paths.get(member.key)}: submission key '${member.key}' is already used`)
       } else {
         for (const [value, label] of member.choices) existing.choices.set(value, label)
@@ -161,9 +173,7 @@ export function resolveSubmitState({ registry, groups, state }: {
   groups?: string[]
   state: SubmitInteractionState
 }): ResolvedSubmitState {
-
   const hidden = state.hidden ?? new Set<string>()
-
   const isHidden = (member: SubmissionMember): boolean => hidden.has(member.key)
   const hasUnknownMember = groups?.some(key => !registry.members.has(key) && !hidden.has(key)) ?? false
   const scope = groups === undefined

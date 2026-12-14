@@ -7,7 +7,39 @@ const tool = createRenderUiTool()
 
 const text = (content: string) => ({ type: 'text', content })
 
+describe('validated fence delivery', () => {
+  it('returns an exact validated JSON body when native projection is unavailable', async () => {
+    const spec = { computed: [{ id: 'total', expr: 'people*30+60' }], items: [
+      { type: 'input', id: 'people', inputType: 'number', value: '8' },
+      { type: 'stat', label: '合计', value: '{{total}}' },
+    ] }
+    const value = String(await createValidateDshUiTool().execute({ spec }))
+    expect(value).toContain('next=emit_fence')
+    expect(value).not.toContain('native_fence_json:')
+    const body = value.split('validated_json:\n```\n')[1]?.split('\n```')[0]
+    expect(body).toBeDefined()
+    expect(JSON.parse(body!)).toEqual(processGenuiSpec(spec).spec)
+  })
+
+  it('blocks the table placeholder from the real-model failure before delivery', async () => {
+    const value = String(await createValidateDshUiTool().execute({ spec: {
+      items: [{ type: 'input', id: 'people', value: '8' }, { type: 'table', columns: ['人数'], rows: [['{{people}} 人']] }],
+    } }))
+    expect(value).toContain("references unknown computed field 'people'")
+    expect(value).toContain('next=fix_and_revalidate')
+    expect(value).not.toContain('validated_json:')
+  })
+})
+
 describe('render_ui tool definition', () => {
+  it('keeps channel selection independent of usage frequency and state persistence', () => {
+    const description = JSON.stringify({ description: tool.description, parameters: tool.parameters })
+    expect(description).toContain('current usage preference')
+    expect(description).toContain('Both channels preserve interaction state')
+    expect(description).not.toContain('USE THIS whenever')
+    expect(description).not.toContain('≥3 parallel points')
+  })
+
   it('registers under the render_ui name with an open spec argument', () => {
     expect(tool.name).toBe('render_ui')
     expect(typeof tool.description).toBe('string')
@@ -16,9 +48,7 @@ describe('render_ui tool definition', () => {
     expect(parameters.required).toContain('spec')
     const spec = parameters.properties?.spec as { type?: string } | undefined
     expect(spec).toBeDefined()
-
     expect(spec!.type).toBe('object')
-
     const specProps = (spec as { properties?: Record<string, unknown> }).properties
     expect(specProps).toBeDefined()
     for (const key of ['title', 'gap', 'panel', 'items']) {
@@ -65,23 +95,18 @@ describe('render_ui execute', () => {
 
   it('unwraps bridge-wrapped spec shapes (transport compatibility)', async () => {
     const spec = { title: '桥接兼容', items: [text('a')] }
-
     const nested = { spec }
     const expectOk = async (args: unknown) => {
       const value = await tool.execute(args as never)
       expect(String(value)).toContain('桥接兼容')
     }
-
     await expectOk({ spec })
-
     await expectOk({ spec: JSON.stringify(spec) })
     await expectOk({ spec: JSON.stringify(nested) })
-
     await expectOk({ arguments: JSON.stringify(spec) })
     await expectOk({ arguments: JSON.stringify(nested) })
     await expectOk({ arguments: spec })
     await expectOk({ arguments: nested })
-
     await expectOk(JSON.stringify(spec))
     await expectOk(JSON.stringify(nested))
   })
@@ -89,7 +114,6 @@ describe('render_ui execute', () => {
   it('reports broken wrapped JSON as unusable instead of misparsing', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
-
       const value = await tool.execute({ arguments: '{"spec": {"items": [' } as never)
       expect(String(value)).toContain('error=invalid_spec')
       expect(spy).toHaveBeenCalledOnce()
@@ -187,6 +211,7 @@ describe('render_ui projections', () => {
     expect(tool.presentResult!({ spec: null }, { isError: false } as never)).toBeUndefined()
   })
 })
+
 
 describe('validate_dsh_ui tool', () => {
   const vtool = createValidateDshUiTool()
@@ -342,23 +367,22 @@ describe('validate_dsh_ui tool', () => {
   })
 
   it('warns when declared components were silently dropped (issue #42)', async () => {
-
     const dropping = '{"items":[{"type":"table","columns":{},"rows":42},{"type":"text","content":"好"}]}'
     const value = String(await vtool.execute({ spec: dropping }))
     expect(value).toContain('status=invalid')
     expect(value).toContain('declared=2')
     expect(value).toContain('rendered=1')
-
     expect(value).toContain('node=items[0]')
     expect(value).toContain('type=table')
   })
 
   it.each([
-
     [{ type: 'keyvalue', items: [{ key: 'a', value: 'b' }] }, { type: 'keyvalue', pairs: [{ key: 'a', value: 'b' }] }],
     [{ type: 'callout', text: 'hello' }, { type: 'callout', content: 'hello' }],
     [{ type: 'callout', body: 'hello' }, { type: 'callout', content: 'hello' }],
     [{ type: 'code', content: 'x = 1' }, { type: 'code', code: 'x = 1' }],
+    [{ type: 'mermaid', content: 'flowchart TD\n A-->B' }, { type: 'mermaid', code: 'flowchart TD\n A-->B' }],
+    [{ type: 'svg', text: '<svg/>' }, { type: 'svg', code: '<svg/>' }],
     [{ type: 'copy', content: 'x = 1' }, { type: 'copy', text: 'x = 1' }],
     [{ type: 'image', url: 'https://example.com/a.png' }, { type: 'image', src: 'https://example.com/a.png' }],
   ])('adopts the model field name for %j instead of dropping the node', async (node, canonical) => {
@@ -373,14 +397,12 @@ describe('validate_dsh_ui tool', () => {
     const node = { type: 'quiz', title: '问题', choices: ['甲', '乙'] }
     const value = String(await vtool.execute({ spec: { items: [node] } }))
     expect(value).toContain('status=valid')
-
     expect(processGenuiSpec({ items: [node] }).repaired?.items).toEqual([
       { type: 'quiz', question: '问题', options: [{ label: '甲' }, { label: '乙' }] },
     ])
   })
 
   it('drops malformed tables but explains the columns/rows contract', async () => {
-
     const value = String(await vtool.execute({ spec: '{"items":[{"type":"table","rows":42}]}' }))
     expect(value).toContain('status=invalid')
     expect(value).toContain("items[0]: type 'table' requires rows (array)")
@@ -406,7 +428,6 @@ describe('validate_dsh_ui tool', () => {
   })
 
   it('names each dropped node, its type, what it wrote, and what is missing', async () => {
-
     const value = String(await vtool.execute({ spec: {
       items: [{ type: 'callout', title: '只有标题' }, { type: 'text', content: '好' }],
     } }))
@@ -449,7 +470,6 @@ describe('validate_dsh_ui tool', () => {
   })
 
   it('rejects line/donut series and empty chart collections before rendering', async () => {
-
     const line = String(await vtool.execute({
       spec: {
         items: [{
@@ -476,7 +496,6 @@ describe('validate_dsh_ui tool', () => {
         }],
       },
     }))
-
     expect(empty).toContain('items[0].series[0].data must not be empty')
     expect(empty).not.toContain('items[0].data must not be empty')
 
@@ -531,15 +550,12 @@ describe('validate_dsh_ui tool', () => {
   })
 
   it('reports parse failures with position and bracket counts', async () => {
-
     const bad = '{"title":"x","items":[{"type":"table","columns":["a"],"rows":[["1"]}]}]}]}'
     const value = String(await vtool.execute({ spec: bad }))
     expect(value).toContain('status=invalid')
     expect(value).toContain('error=invalid_json')
-
     expect(value).toContain('brackets_open=')
     expect(value).toContain('braces_close=')
-
     expect(value).toContain('repair=applied')
     const match = /```\n([\s\S]*)\n```/.exec(value)
     expect(match).not.toBeNull()
@@ -577,7 +593,6 @@ describe('validate_dsh_ui tool', () => {
         { label: 'B', items: [text('b1')] },
       ] }],
     }
-
     const value = String(await tool.execute({ spec }))
     expect(value).toContain('rendered=4')
     const vv = String(await vtool.execute({ spec: JSON.stringify(spec) }))
@@ -585,18 +600,26 @@ describe('validate_dsh_ui tool', () => {
   })
 
   it('returns the AUTO-REPAIRED JSON when the body is repairable', async () => {
-
     const bad = '{"items":[{"type":"text","content":"你好"},],'
     const value = String(await vtool.execute({ spec: bad }))
     expect(value).toContain('repair=applied')
     expect(value).toContain('next=emit_repaired_fence')
-
     const match = /```\n([\s\S]*)\n```/.exec(value)
     expect(match).not.toBeNull()
     const repaired = match![1]!
     expect(() => JSON.parse(repaired)).not.toThrow()
     expect(repaired).toContain('"content":"你好"')
     expect(repaired).not.toMatch(/,\]/)
+  })
+
+  it('returns repaired JSON with a literal Windows path (issue #467)', async () => {
+    const raw = String.raw`{"title":"stm32 资料\参考手册\ 现在的内容","items":[{"type":"list","items":["a"]}]}`
+    const value = String(await vtool.execute({ spec: raw }))
+    expect(value).toContain('repair=applied')
+    expect(value).toContain('next=emit_repaired_fence')
+    const match = /```\n([\s\S]*?)\n```/.exec(value)
+    expect(match).not.toBeNull()
+    expect(JSON.parse(match![1]!).title).toBe(String.raw`stm32 资料\参考手册\ 现在的内容`)
   })
 
   it('keeps process warnings when repaired JSON becomes valid', async () => {
@@ -611,9 +634,9 @@ describe('validate_dsh_ui tool', () => {
 
   it('keeps the diagnostics-only reply when the body cannot be repaired', async () => {
     const value = String(await vtool.execute({ spec: '{"items": [{"type": "tex' }))
-
     const bad = '{"title": "x", garbage'
     const v2 = String(await vtool.execute({ spec: bad }))
     expect(v2).toContain('repair=failed')
+    expect(v2).toMatch(/likely_causes=.*unescaped_backslash/)
   })
 })

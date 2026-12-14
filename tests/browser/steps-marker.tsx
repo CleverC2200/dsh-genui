@@ -16,7 +16,6 @@ if (params.get('palette') === 'host') {
   host.textContent = await response.text()
   document.head.appendChild(host)
 }
-
 if (params.get('palette') === 'host') document.body.style.fontFamily = 'var(--dsw-font-family)'
 const steps = ['一', '二', '三', '四'].map((title, index) => ({
   title: index === 1 ? `${title} · 检查步骤标题在窄屏上的换行布局与说明可读性 · verify readable title wrapping at narrow viewport widths` : title,
@@ -34,18 +33,18 @@ for (const font of [14, 17, 20]) {
     cases.className = 'cases'
     group.appendChild(cases)
     document.getElementById('root')!.appendChild(group)
-    for (const state of ['done', 'numbered']) {
+    for (const state of ['done', 'numbered', 'neutral']) {
       const section = document.createElement('section')
       section.dataset.state = state
       section.style.setProperty('--dsh-content-font-size', `${font}px`)
       section.style.lineHeight = String(lineHeight)
       const title = document.createElement('h3')
-      title.textContent = state === 'done' ? '全部完成' : '当前第 1 步，其余待办'
+      title.textContent = state === 'done' ? '全部完成' : state === 'numbered' ? '当前第 1 步，其余待办' : '状态未指定'
       const mount = document.createElement('div')
       section.append(title, mount)
       cases.appendChild(section)
       flushSync(() => createRoot(mount).render(<GenuiBlock spec={{ items: [
-        { type: 'steps', steps, ...(state === 'numbered' ? { current: 0 } : {}) },
+        { type: 'steps', steps, ...(state === 'neutral' ? {} : { current: state === 'numbered' ? 0 : steps.length }) },
       ] }} />))
     }
   }
@@ -68,6 +67,8 @@ const results = [...document.querySelectorAll<HTMLElement>(`.${css.stepMarker}`)
   return {
     hostFont: Number(group.dataset.font), hostLineHeight: Number(group.dataset.lineHeight),
     state: section.dataset.state, text: marker.textContent,
+    done: marker.parentElement!.classList.contains(css.stepDone!),
+    active: marker.parentElement!.classList.contains(css.stepActive!),
     font: parseFloat(style.fontSize), lineHeight: parseFloat(style.lineHeight), fontFamily: style.fontFamily,
     width: box.width, height: box.height,
     textTop: text.top - box.top, textBottom: text.bottom - box.top,

@@ -1,21 +1,13 @@
 import { assetUrl } from '../asset-loader.ts'
+import { bytesToBase64 } from './base64.ts'
 import { parseGenuiArtifact } from './parse.ts'
+import { collectGenuiMediaRefs, inlineStandaloneMedia, isDesktopMediaUrl } from './media.ts'
 import { analyzeGenuiPortability } from './portability.ts'
 import { GenuiExportError, type GenuiArtifactV1, type GenuiStandaloneAsset } from './types.ts'
 import { STANDALONE_THEME_CSS } from './standalone-theme.ts'
 import type { GenuiSpec } from '../spec.ts'
-import { walkGenuiNodes } from '../walk-spec.ts'
 
 const bundleCache = new Map<string, Promise<Uint8Array>>()
-
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = ''
-  const chunkSize = 0x8000
-  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length)))
-  }
-  return btoa(binary)
-}
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!)
@@ -40,38 +32,16 @@ function bundleElement(name: string, bytes: Uint8Array): string {
   return `<script type="application/octet-stream" data-genui-bundle="${name}">${bytesToBase64(bytes)}</script>`
 }
 
-function resolveMediaUrls(spec: GenuiSpec, baseURI: string): GenuiSpec {
+export function resolveMediaUrls(spec: GenuiSpec, baseURI: string): GenuiSpec {
   const copy = structuredClone(spec)
-
-  function resolveUrl(media: string): string {
-    if (/^https?:\/\//i.test(media)) return media
+  for (const ref of collectGenuiMediaRefs(copy)) {
+    const media = ref.src
+    if (media === '' || /^https?:\/\//i.test(media)) continue
     const url = new URL(media, baseURI)
+    if (isDesktopMediaUrl(url) && isDesktopMediaUrl(new URL(baseURI))) continue
     if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new GenuiExportError('artifact-invalid', `media URL cannot be exported: ${media}`)
-    return url.href
+    ref.set(url.href)
   }
-
-  function visit(value: unknown): void {
-    if (Array.isArray(value)) {
-      for (const item of value) visit(item)
-      return
-    }
-    if (typeof value !== 'object' || value === null) return
-    const node = value as Record<string, unknown>
-    if (node.type === 'image' || node.type === 'audio' || node.type === 'video') {
-      for (const field of node.type === 'video' ? ['src', 'poster'] : ['src']) {
-        const media = node[field]
-        if (typeof media === 'string') node[field] = resolveUrl(media)
-      }
-    }
-    for (const child of Object.values(node)) visit(child)
-  }
-  visit(copy.items)
-
-  walkGenuiNodes(copy, node => {
-    if (node.type === 'image-group') {
-      for (const item of node.items) item.src = resolveUrl(item.src)
-    }
-  })
   return copy
 }
 
@@ -95,7 +65,7 @@ async function loadBundle(element) {
   }
 }
 async function start() {
-  for (const element of document.querySelectorAll('[data-genui-bundle]')) await loadBundle(element);
+  for (const element of document.querySelectorAll('[data-genui-bundle]:not([data-genui-bundle=mermaid])')) await loadBundle(element);
   const encoded = document.querySelector('#genui-artifact').textContent.trim();
   const artifact = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(encoded), character => character.charCodeAt(0))));
   window.__GenuiStandalone__.mount(document.querySelector('#genui-root'), artifact);
@@ -108,14 +78,22 @@ start().catch(error => {
 `
 }
 
+function mediaPayload(media: ReadonlyMap<string, string> | undefined): string {
+  if (media === undefined || media.size === 0) return ''
+  const json = JSON.stringify(Object.fromEntries(media)).replace(/</g, '\\u003c')
+  return `<script type="application/json" id="genui-media">${json}</script>`
+}
+
 export function createStandaloneHtmlDocument(
   artifact: GenuiArtifactV1,
   bundles: ReadonlyMap<string, Uint8Array>,
   baseURI = document.baseURI,
+  media?: ReadonlyMap<string, string>,
 ): string {
   const htmlArtifact = { ...artifact, spec: resolveMediaUrls(artifact.spec, baseURI) }
   const encodedArtifact = bytesToBase64(new TextEncoder().encode(JSON.stringify(htmlArtifact)))
-  const engines = artifactPortabilityAssets(artifact).map(name => {
+  const portability = analyzeGenuiPortability(artifact.spec)
+  const engines = portability.requiredAssets.map(name => {
     const bytes = bundles.get(`${name}.js`)
     if (bytes === undefined) throw new GenuiExportError('asset-fetch-failed', `${name}.js: bundle unavailable`)
     return bundleElement(name, bytes)
@@ -123,6 +101,7 @@ export function createStandaloneHtmlDocument(
   const runtime = bundles.get('standalone-runtime.js')
   if (runtime === undefined) throw new GenuiExportError('runtime-fetch-failed', 'standalone-runtime.js: bundle unavailable')
   const csp = "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; font-src data:; img-src 'self' data: blob: https: http:; media-src 'self' data: blob: https: http:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    + (portability.hasVisual ? '; frame-src about:' : '')
   return `<!doctype html>
 <html lang="${artifact.presentation.locale === 'zh' ? 'zh-CN' : 'en'}">
 <head>
@@ -135,15 +114,12 @@ export function createStandaloneHtmlDocument(
 <body${artifact.presentation.theme === 'dark' ? ' data-ds-dark-theme' : ''}>
   <main id="genui-root"></main>
   <script type="application/octet-stream" id="genui-artifact">${encodedArtifact}</script>
+  ${mediaPayload(media)}
   ${engines}
   ${bundleElement('runtime', runtime)}
   <script>${bootstrapSource()}</script>
 </body>
 </html>`
-}
-
-function artifactPortabilityAssets(artifact: GenuiArtifactV1): GenuiStandaloneAsset[] {
-  return analyzeGenuiPortability(artifact.spec).requiredAssets
 }
 
 export async function buildStandaloneHtml(rawArtifact: GenuiArtifactV1): Promise<string> {
@@ -153,7 +129,10 @@ export async function buildStandaloneHtml(rawArtifact: GenuiArtifactV1): Promise
   if (report.customTypes.length > 0) {
     throw new GenuiExportError('unsupported-custom-component', `custom components: ${report.customTypes.join(', ')}`)
   }
+  const baseURI = typeof document === 'undefined' ? 'about:blank' : document.baseURI
+  const spec = baseURI === 'about:blank' ? artifact.spec : resolveMediaUrls(artifact.spec, baseURI)
+  const media = baseURI === 'about:blank' ? undefined : await inlineStandaloneMedia(spec, baseURI)
   const names = [...report.requiredAssets.map(name => `${name}.js`), 'standalone-runtime.js']
   const results = await Promise.all(names.map(async name => [name, await cachedBundle(name, name === 'standalone-runtime.js' ? 'runtime' : name.slice(0, -3) as GenuiStandaloneAsset)] as const))
-  return createStandaloneHtmlDocument(artifact, new Map(results))
+  return createStandaloneHtmlDocument({ ...artifact, spec }, new Map(results), baseURI, media)
 }

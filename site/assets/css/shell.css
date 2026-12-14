@@ -1,0 +1,325 @@
+.topbar {
+  padding-top: 8px;
+}
+
+.topbar__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 38px;
+}
+
+.topbar__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.topbar__ver {
+  font-size: 12px;
+  color: var(--ink-3);
+  transition: color var(--dur-quick) var(--ease-out);
+}
+.topbar__ver:hover {
+  color: var(--ink);
+}
+
+.topbar__count {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.topbar__nav {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.topbar__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  transition: color var(--dur-quick) var(--ease-out);
+}
+.topbar__link:hover {
+  color: var(--ink);
+}
+
+.topbar__icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-2);
+  transition: color var(--dur-quick) var(--ease-out), background-color var(--dur-quick) var(--ease-out), transform var(--dur-quick) var(--ease-out);
+}
+.topbar__icon:hover {
+  color: var(--ink);
+  background: var(--bg-subtle);
+}
+.topbar__icon:active {
+  transform: scale(0.92);
+}
+
+.theme-icon {
+  position: absolute;
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out), filter var(--dur-fast) var(--ease-out);
+}
+
+.theme-icon--moon {
+  opacity: 0;
+  transform: scale(0.6) rotate(-25deg);
+  filter: blur(2px);
+}
+body[data-ds-dark-theme] .theme-icon--moon {
+  opacity: 1;
+  transform: scale(1) rotate(0deg);
+  filter: blur(0);
+}
+body[data-ds-dark-theme] .theme-icon--sun {
+  opacity: 0;
+  transform: scale(0.6) rotate(25deg);
+  filter: blur(2px);
+}
+
+.topbar__lang {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.topbar__lang button {
+  padding: 2px 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 12px;
+  transition: color var(--dur-quick) var(--ease-out);
+}
+.topbar__lang button:hover {
+  color: var(--ink);
+}
+.topbar__lang button[aria-pressed='true'] {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.dock-sentinel {
+  height: 0;
+  pointer-events: none;
+}
+
+.dock-wrap {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid transparent;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+
+body.is-docked .dock-wrap {
+  background: var(--glass);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-bottom-color: var(--line);
+}
+
+.dock__inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.dock__left {
+  justify-self: start;
+  display: flex;
+  align-items: center;
+}
+
+.dock__logo-anchor {
+  width: 98px;
+  height: 22px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.dock__tabs {
+  justify-self: center;
+}
+
+.dock__right {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dock__install-anchor {
+  width: 224px;
+  height: 30px;
+  visibility: hidden;
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+@media (max-width: 1219px) {
+  .dock__install-anchor {
+    width: 124px;
+  }
+}
+
+@media (max-width: 899px) {
+  .dock__install-anchor {
+    width: 86px;
+  }
+}
+
+.dock__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: color var(--dur-quick) var(--ease-out), border-color var(--dur-quick) var(--ease-out), background-color var(--dur-quick) var(--ease-out);
+}
+.dock__btn:hover {
+  color: var(--ink);
+  border-color: var(--accent-line);
+  background: var(--bg-subtle);
+}
+
+.dock__badge {
+  font-size: 10.5px;
+  color: var(--ink-3);
+}
+
+.dock__btn--solid {
+  border-color: transparent;
+  background: var(--solid-bg);
+  color: var(--solid-ink);
+}
+.dock__btn--solid:hover {
+  border-color: transparent;
+  background: var(--solid-hover);
+  color: var(--solid-ink);
+}
+
+@media (max-width: 719px) {
+  .dock-wrap {
+    height: auto;
+    padding: 8px 0;
+  }
+  .dock__inner {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .dock__left,
+  .dock__install-anchor {
+    display: none;
+  }
+  .dock__tabs {
+    justify-self: start;
+  }
+  .t-tab {
+    padding: 0 9px;
+    font-size: 12px;
+  }
+  .dock__btn {
+    padding: 0 9px;
+    font-size: 11.5px;
+  }
+  .dock__badge {
+    display: none;
+  }
+}
+
+.footer {
+  border-top: 1px solid var(--line);
+  padding: 20px 0 36px;
+}
+
+.footer__inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.footer__left {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.footer__brand {
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+.footer__links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+}
+.footer__links a,
+.footer__top {
+  color: var(--ink-2);
+  font-size: 12px;
+  transition: color var(--dur-quick) var(--ease-out), transform var(--dur-quick) var(--ease-out);
+}
+.footer__top {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.footer__links a:hover,
+.footer__top:hover {
+  color: var(--ink);
+}
+.footer__top:hover {
+  transform: translateY(-1px);
+}
+
+@media (max-width: 640px) {
+  .topbar__nav {
+    gap: 10px;
+  }
+  .footer {
+    padding-bottom: 32px;
+  }
+}

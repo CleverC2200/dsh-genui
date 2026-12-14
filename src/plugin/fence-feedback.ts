@@ -3,32 +3,27 @@ import type {} from '@deepseek-ai/dsh-agent'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionEvent, SessionStore, UserMessage } from '@deepseek-ai/dsh-session'
 import { createHash, randomUUID } from 'node:crypto'
+import { fromMarkdown } from 'mdast-util-from-markdown'
 import { droppedNodeFailure } from './genui-diagnostic.ts'
 import { resolveFence } from '../shared/fence-resolve.ts'
 import { isGenuiFenceLanguage } from '../shared/fence-language.ts'
 
 export const FEEDBACK_PLUGIN_NAME = '@changfenhuang/dsh-genui'
-
 export const FEEDBACK_SOURCE_KIND = `plugin:${FEEDBACK_PLUGIN_NAME}` as const
 
 const MARKER_PREFIX = '[genui-fence-repair #'
-
 export const MAX_CORRECTIONS_PER_TURN = 2
 
 const LEGACY_MARKER_PREFIX = '[genui 自修 #'
 
 const FENCE_OPEN = /^ {0,3}```[ \t]*([^` \t]+)[ \t]*$/u
-
 const FENCE_CLOSE = /^ {0,3}```[ \t]*$/u
-
+const MISPLACED_FENCE_OPEN = /[^\s`][^\r\n]*?```[ \t]*([^`\s]+)[ \t]*\r?\n/u
 const MAX_FENCES = 40
 
 export interface ExtractedFence {
-
   readonly raw: string
-
   readonly closed: boolean
-
   readonly index: number
 }
 
@@ -61,7 +56,6 @@ export function fenceFingerprint(raw: string): string {
 export interface FenceFailure {
   readonly index: number
   readonly fingerprint: string
-
   readonly detail: string
 }
 
@@ -74,10 +68,31 @@ export function fenceFailures(text: string): FenceFailure[] {
   return failures
 }
 
+function misplacedFenceFailures(text: string): FenceFailure[] {
+  if (!MISPLACED_FENCE_OPEN.test(text)) return []
+  const failures: FenceFailure[] = []
+  for (const node of fromMarkdown(text).children) {
+    if (node.type !== 'paragraph' || node.position === undefined) continue
+    const paragraph = text.slice(node.position.start.offset, node.position.end.offset)
+    const opener = MISPLACED_FENCE_OPEN.exec(paragraph)
+    if (opener === null || !isGenuiFenceLanguage(opener[1])) continue
+    const raw = paragraph.slice(opener.index + opener[0].length)
+    if (resolveFence(raw, { settled: true }).spec === null) continue
+    failures.push({
+      index: failures.length + 1,
+      fingerprint: fenceFingerprint(raw),
+      detail: 'error=misplaced_fence_opening\nrequired=fence_opening_on_own_line',
+    })
+  }
+  return failures
+}
+
 function fenceFailureDetail(fence: ExtractedFence): string | null {
   const resolution = resolveFence(fence.raw, { settled: true })
+  if (resolution.unconsumedText !== undefined) {
+    return 'error=unconsumed_content\nrequired=close_fence_before_following_content\npreserve_unconsumed_content=true'
+  }
   if (resolution.spec !== null) return null
-
   if (!fence.closed) return 'error=unterminated_fence\nrequired=closing_fence'
   if (resolution.processed !== null) {
     const dropped = droppedNodeFailure(resolution.processed, resolution.value)
@@ -92,7 +107,9 @@ export function fenceCorrectionText(failures: readonly FenceFailure[]): string {
     .map(failure => `fence=${failure.index}\nfingerprint=${failure.fingerprint}\n${failure.detail}`)
     .join('\n\n')
   const marker = failures.map(failure => `${MARKER_PREFIX}${failure.fingerprint}]`).join(' ')
-  return `${marker}\n\n[genui-fence-repair]\nstatus=render_failed\nfences=${failures.length}\nnext=resend_corrected_fence_only\nrepeat_rendered_content=false\nreply_language=conversation\n\n${body}\n`
+  const next = failures.some(failure => failure.detail.startsWith('error=unconsumed_content'))
+    ? 'resend_corrected_fence_and_preserved_text' : 'resend_corrected_fence_only'
+  return `${marker}\n\n[genui-fence-repair]\nstatus=render_failed\nfences=${failures.length}\nnext=${next}\nrepeat_rendered_content=false\nreply_language=conversation\n\n${body}\n`
 }
 
 export function createFeedbackMessage(text: string, sessionFormatVersion: number): UserMessage {
@@ -119,48 +136,29 @@ export function createFeedbackMessage(text: string, sessionFormatVersion: number
 }
 
 interface SessionFeedback {
-
   text: string
-
   validatedThisTurn: boolean
-
   isSubagent: boolean
-
   deliveredThisTurn: boolean
-
   pendingRenders: Set<string>
-
   correctedSpec: Set<string>
-
   deliveryRemindedTurns: Set<number>
-
   correctionsThisTurn: number
-
   correctionsTurn: number | undefined
-
   currentTurn: number | undefined
-
   accountedCorrectionMessageIds: Set<string>
 }
 
 export interface FenceFeedbackPlanInput {
-
   readonly text: string
   readonly turn: number
-
   readonly correctedSpec: ReadonlySet<string>
-
   readonly deliveryRemindedTurns?: ReadonlySet<number> | undefined
-
   readonly validatedThisTurn?: boolean | undefined
-
   readonly deliveredThisTurn?: boolean | undefined
   readonly aborted: boolean
-
   readonly correctionsThisTurn?: number | undefined
-
   readonly correctionsTurn?: number | undefined
-
   readonly renderUiToolEnabled?: boolean | undefined
 }
 
@@ -168,7 +166,6 @@ export interface FenceFeedbackPlan {
   readonly text: string
   readonly fingerprints: readonly string[]
   readonly turn: number
-
   readonly kind: 'render' | 'delivery'
 }
 
@@ -176,7 +173,9 @@ export function planFenceFeedback(input: FenceFeedbackPlanInput): FenceFeedbackP
   if (input.aborted) return null
   const used = input.correctionsTurn === input.turn ? (input.correctionsThisTurn ?? 0) : 0
   if (used >= MAX_CORRECTIONS_PER_TURN) return null
-  const failures = fenceFailures(input.text).filter(failure => !input.correctedSpec.has(failure.fingerprint))
+  const detected = fenceFailures(input.text)
+  if (input.validatedThisTurn) detected.push(...misplacedFenceFailures(input.text))
+  const failures = detected.filter(failure => !input.correctedSpec.has(failure.fingerprint))
   if (failures.length > 0) {
     return {
       text: fenceCorrectionText(failures),
@@ -185,7 +184,6 @@ export function planFenceFeedback(input: FenceFeedbackPlanInput): FenceFeedbackP
       kind: 'render',
     }
   }
-
   if (input.validatedThisTurn !== true || input.deliveredThisTurn === true) return null
   if (input.deliveryRemindedTurns?.has(input.turn) === true) return null
   return {
@@ -203,7 +201,7 @@ export function missingBodyCorrectionText(turn: number, attempt = 1, renderUiToo
   return `${head}本轮尚未产生正式回答，也没有通过支持的通道交付结果${emphasis}。请根据用户当前请求完成正式答复；需要 UI 时，在回答正文输出你最终选定的 dsh-ui 围栏${renderUiInstruction}。可以修改或放弃此前候选；不能完成时，请在正文说明原因。\n`
 }
 
-async function* retryReasoningOnlyGenuiStream(
+async function* retryUndeliveredGenuiStream(
   options: GenerateOptions,
   source: AsyncIterable<StreamChunk>,
   state?: SessionFeedback,
@@ -215,15 +213,17 @@ async function* retryReasoningOnlyGenuiStream(
     return
   }
 
-  let hasReasoningBlock = false
-  let hasOtherBlock = false
+  let hasBlock = false
+  let hasDeliverableBlock = false
   for await (const chunk of source) {
     if (chunk.type === 'block-end') {
-      if (chunk.block.type === 'reasoning') hasReasoningBlock = true
-      else hasOtherBlock = true
+      hasBlock = true
+      const block = chunk.block
+      if (block.type !== 'reasoning' && (block.type !== 'text' || block.text.trim() !== '')) {
+        hasDeliverableBlock = true
+      }
     }
-    if (chunk.type === 'finish' && chunk.reason.kind === 'stop' && hasReasoningBlock && !hasOtherBlock) {
-
+    if (chunk.type === 'finish' && chunk.reason.kind === 'stop' && hasBlock && !hasDeliverableBlock) {
       const reminderAvailable = feedbackEnabled
         && state !== undefined
         && state.currentTurn !== undefined
@@ -248,7 +248,7 @@ async function* retryReasoningOnlyGenuiStream(
         reason: {
           kind: 'error',
           failure: {
-            message: 'GenUI turn completed with reasoning only and no deliverable response',
+            message: 'GenUI turn completed without a deliverable response',
             code: EMPTY_RESPONSE_CODE,
           },
         },
@@ -316,6 +316,7 @@ function deliveredBodyText(content: unknown): boolean {
     return record.type === 'text' && typeof record.text === 'string' && record.text.trim() !== ''
   })
 }
+
 
 interface FeedbackMarkers {
   readonly renderFingerprints: string[]
@@ -396,10 +397,8 @@ export function installFenceFeedback(ctx: Context, enabled: boolean, renderUiToo
   const observeEvent = (session: Session, event: SessionEvent): void => {
     const sessionId = String(session.id)
     if (event.type === 'turn/start') {
-
       const state = stateOf(sessionId)
       state.isSubagent = session.header.parentSession !== undefined
-
       state.correctedSpec.clear()
       resetTurnState(state, (event.data as { turn?: number }).turn)
       return
@@ -409,9 +408,7 @@ export function installFenceFeedback(ctx: Context, enabled: boolean, renderUiToo
       const text = textOfContent(content)
       const state = stateOf(sessionId)
       state.isSubagent = session.header.parentSession !== undefined
-
-      state.text = extractDshUiFences(text).length > 0 ? text : ''
-
+      state.text = state.validatedThisTurn || extractDshUiFences(text).length > 0 ? text : ''
       state.deliveredThisTurn = state.deliveredThisTurn || deliveredBodyText(content)
       return
     }
@@ -419,9 +416,7 @@ export function installFenceFeedback(ctx: Context, enabled: boolean, renderUiToo
       const data = event.data as { name?: unknown; callId?: unknown }
       const state = stateOf(sessionId)
       state.isSubagent = session.header.parentSession !== undefined
-
       if (data.name === 'validate_dsh_ui') state.validatedThisTurn = true
-
       if (data.name === DELIVERY_TOOL && typeof data.callId === 'string') {
         state.pendingRenders.add(data.callId)
       }
@@ -455,12 +450,10 @@ export function installFenceFeedback(ctx: Context, enabled: boolean, renderUiToo
       }
       return
     }
-
     if (data.source?.kind !== 'user') return
     const state = sessions.get(sessionId)
     if (state !== undefined) {
       state.isSubagent = session.header.parentSession !== undefined
-
       resetTurnState(state, state.currentTurn)
     }
   }
@@ -470,7 +463,6 @@ export function installFenceFeedback(ctx: Context, enabled: boolean, renderUiToo
     for (const event of session.snapshotEvents()) observeEvent(session, event)
   }
   ctx.on('session/event', (session, event) => {
-
     restoreHistory(session)
     observeEvent(session, event)
   })
@@ -480,7 +472,6 @@ export function installFenceFeedback(ctx: Context, enabled: boolean, renderUiToo
     if (store === undefined) return
     for (const session of store.list()) restoreHistory(session)
   }
-
   restoreSessions(ctx)
   ctx.inject(['sessions'], restoreSessions)
 
@@ -488,17 +479,15 @@ export function installFenceFeedback(ctx: Context, enabled: boolean, renderUiToo
     if (options.sessionId === undefined || options.purpose !== undefined) return next()
     const state = sessions.get(String(options.sessionId))
     if (state?.validatedThisTurn !== true || state.isSubagent) return next()
-    return retryReasoningOnlyGenuiStream(options, next(), state, enabled)
+    return retryUndeliveredGenuiStream(options, next(), state, enabled)
   }, { global: true })
 
   ctx.on('agent/turn-stopping', ({ agent, turn, signal }): void => {
     if (!enabled) return
-
     if (agent.session.header.parentSession !== undefined) return
     const state = sessions.get(String(agent.session.id))
     if (state === undefined) return
     state.currentTurn = turn
-
     if (state.pendingRenders.size > 0) return
     const usedThisTurn = state.correctionsTurn === turn ? state.correctionsThisTurn : 0
     const plan = planFenceFeedback({
@@ -514,7 +503,6 @@ export function installFenceFeedback(ctx: Context, enabled: boolean, renderUiToo
       renderUiToolEnabled,
     })
     if (plan === null) return
-
     for (const fingerprint of plan.fingerprints) state.correctedSpec.add(fingerprint)
     if (plan.kind === 'delivery') state.deliveryRemindedTurns.add(plan.turn)
     state.correctionsTurn = plan.turn

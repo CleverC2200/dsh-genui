@@ -9,4 +9,9 @@ lib/
 .cursor/
 site/anthology.html
 .DS_Store
+site/assets/genui/*.js
+site/assets/genui/theme.css
+site/assets/genui/artifacts.json
+site/proto/demo-artifacts.json
+site/proto/shots/
 .runtime/
